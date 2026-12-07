@@ -1,0 +1,198 @@
+@page "/users"
+@attribute [Authorize(Roles = "Admin")]
+@inject DichVuXacThucTaiKhoan DichVuXacThuc
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+
+<PageTitle>Quản lý Người dùng &amp; Phân quyền</PageTitle>
+
+<div class="pagehead">
+    <div>
+        <h1>Quản lý người dùng &amp; phân quyền</h1>
+        <p>Quản lý tài khoản theo 3 vai trò (Quản trị viên / Phòng ĐT, Giáo viên, Sinh viên) và liên kết dữ liệu cá nhân.</p>
+    </div>
+    <div class="actions">
+        <button class="mbtn primary" @onclick="MoHopThoaiThemMoi">＋ Thêm tài khoản</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_thongBaoTrangThai))
+{
+    <div class="notice @(_thaoTacThanhCong ? "good" : "bad") mb-3">@_thongBaoTrangThai</div>
+}
+
+<div class="mcard">
+    <div class="cardbody">
+        <div class="toolbar">
+            <input class="search" placeholder="Tìm tài khoản, họ tên, vai trò..." @bind="_tuKhoaTimKiem" @bind:event="oninput" />
+            <span class="muted" style="font-size:12.5px;">Tổng số: <b>@_danhSachTaiKhoan.Count</b> tài khoản</span>
+        </div>
+        <div class="tablewrap">
+            <table class="data">
+                <thead><tr><th>Tài khoản</th><th>Họ và tên</th><th>Email</th><th>Vai trò</th><th>Liên kết cá nhân</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+                <tbody>
+                    @foreach (var taiKhoan in DanhSachTaiKhoanDaLoc)
+                    {
+                        <tr>
+                            <td><b>@taiKhoan.Username</b></td>
+                            <td>@taiKhoan.FullName</td>
+                            <td class="muted">@taiKhoan.Email</td>
+                            <td><span class="tag blue">@taiKhoan.Role.ToLabel()</span></td>
+                            <td>
+                                @if (taiKhoan.Teacher is not null)
+                                {
+                                    <span>GV: @taiKhoan.Teacher.Code - @taiKhoan.Teacher.FullName</span>
+                                }
+                                else if (taiKhoan.ClassGroup is not null)
+                                {
+                                    <span>Lớp: @taiKhoan.ClassGroup.Code</span>
+                                }
+                                else
+                                {
+                                    <span class="muted">—</span>
+                                }
+                            </td>
+                            <td><span class="tag @(taiKhoan.IsActive ? "green" : "red")">@(taiKhoan.IsActive ? "Hoạt động" : "Đang khóa")</span></td>
+                            <td>
+                                <button class="mbtn small" @onclick="() => MoHopThoaiSuaTaiKhoan(taiKhoan)">Sửa</button>
+                                <button class="mbtn small amber" @onclick="() => DoiTrangThaiKhoaAsync(taiKhoan.Id)">@(taiKhoan.IsActive ? "Khóa" : "Mở")</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="modalback @(_hienThiHopThoai ? "show" : "")" @onclick="() => _hienThiHopThoai = false">
+    <div class="mmodal" @onclick:stopPropagation="true">
+        <div class="modalhead">
+            <h3>@(_taiKhoanDangSua.Id == 0 ? "Tạo tài khoản mới" : $"Cập nhật: {_taiKhoanDangSua.Username}")</h3>
+            <button type="button" class="mclose" @onclick="() => _hienThiHopThoai = false">×</button>
+        </div>
+        <div class="modalbody">
+            <div class="formgrid">
+                <div class="field"><label>Tên đăng nhập *</label><input @bind="_taiKhoanDangSua.Username" disabled="@(_taiKhoanDangSua.Id != 0)" /></div>
+                <div class="field"><label>@(_taiKhoanDangSua.Id == 0 ? "Mật khẩu *" : "Mật khẩu mới (trống nếu giữ nguyên)")</label><input type="password" @bind="_matKhauThuong" /></div>
+                <div class="field full"><label>Họ và tên *</label><input @bind="_taiKhoanDangSua.FullName" /></div>
+                <div class="field"><label>Email</label><input @bind="_taiKhoanDangSua.Email" /></div>
+                <div class="field"><label>Số điện thoại</label><input @bind="_taiKhoanDangSua.Phone" /></div>
+                <div class="field">
+                    <label>Vai trò *</label>
+                    <select @bind="_taiKhoanDangSua.Role">
+                        @foreach (var vaiTro in Enum.GetValues<UserRole>())
+                        {
+                            <option value="@vaiTro">@vaiTro.ToLabel()</option>
+                        }
+                    </select>
+                </div>
+                @if (_taiKhoanDangSua.Role == UserRole.GiaoVien)
+                {
+                    <div class="field">
+                        <label>Gán Giáo viên</label>
+                        <select @bind="_taiKhoanDangSua.TeacherId">
+                            <option value="">-- Chọn giáo viên --</option>
+                            @foreach (var giaoVien in _danhSachGiaoVien)
+                            {
+                                <option value="@giaoVien.Id">@giaoVien.Code - @giaoVien.FullName</option>
+                            }
+                        </select>
+                    </div>
+                }
+                @if (_taiKhoanDangSua.Role == UserRole.SinhVien)
+                {
+                    <div class="field">
+                        <label>Gán Lớp học</label>
+                        <select @bind="_taiKhoanDangSua.ClassGroupId">
+                            <option value="">-- Chọn lớp --</option>
+                            @foreach (var lop in _danhSachLopHoc)
+                            {
+                                <option value="@lop.Id">@lop.Code - @lop.Name</option>
+                            }
+                        </select>
+                    </div>
+                }
+                <div class="field full">
+                    <label><input type="checkbox" style="width:auto;" @bind="_taiKhoanDangSua.IsActive" /> Tài khoản đang hoạt động</label>
+                </div>
+            </div>
+        </div>
+        <div class="modalfoot">
+            <button type="button" class="mbtn" @onclick="() => _hienThiHopThoai = false">Hủy</button>
+            <button type="button" class="mbtn primary" @onclick="LuuTaiKhoanAsync">Lưu thông tin</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<AppUser> _danhSachTaiKhoan = new();
+    private List<Teacher> _danhSachGiaoVien = new();
+    private List<ClassGroup> _danhSachLopHoc = new();
+    private AppUser _taiKhoanDangSua = new() { IsActive = true, Role = UserRole.GiaoVien };
+    private string _matKhauThuong = string.Empty;
+    private string _tuKhoaTimKiem = string.Empty;
+    private string _thongBaoTrangThai = string.Empty;
+    private bool _thaoTacThanhCong;
+    private bool _hienThiHopThoai;
+
+    private IEnumerable<AppUser> DanhSachTaiKhoanDaLoc => string.IsNullOrWhiteSpace(_tuKhoaTimKiem)
+        ? _danhSachTaiKhoan
+        : _danhSachTaiKhoan.Where(tk => $"{tk.Username} {tk.FullName} {tk.Role.ToLabel()}".Contains(_tuKhoaTimKiem.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        _danhSachGiaoVien = await DichVuDanhMuc.LayDanhSachGiaoVienAsync();
+        _danhSachLopHoc = await DichVuDanhMuc.LayDanhSachLopHocAsync();
+        await TaiDanhSachTaiKhoanAsync();
+    }
+
+    private async Task TaiDanhSachTaiKhoanAsync() => _danhSachTaiKhoan = await DichVuXacThuc.LayTatCaTaiKhoanAsync();
+
+    private void MoHopThoaiThemMoi()
+    {
+        _taiKhoanDangSua = new AppUser { IsActive = true, Role = UserRole.GiaoVien };
+        _matKhauThuong = string.Empty;
+        _hienThiHopThoai = true;
+    }
+
+    private void MoHopThoaiSuaTaiKhoan(AppUser taiKhoan)
+    {
+        _taiKhoanDangSua = new AppUser
+        {
+            Id = taiKhoan.Id,
+            Username = taiKhoan.Username,
+            FullName = taiKhoan.FullName,
+            Email = taiKhoan.Email,
+            Phone = taiKhoan.Phone,
+            Role = taiKhoan.Role,
+            IsActive = taiKhoan.IsActive,
+            TeacherId = taiKhoan.TeacherId,
+            ClassGroupId = taiKhoan.ClassGroupId
+        };
+        _matKhauThuong = string.Empty;
+        _hienThiHopThoai = true;
+    }
+
+    private async Task LuuTaiKhoanAsync()
+    {
+        var ketQua = _taiKhoanDangSua.Id == 0
+            ? await DichVuXacThuc.TaoTaiKhoanMoiAsync(_taiKhoanDangSua, _matKhauThuong)
+            : await DichVuXacThuc.CapNhatTaiKhoanAsync(_taiKhoanDangSua, _matKhauThuong);
+
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        if (ketQua.ThanhCong)
+        {
+            _hienThiHopThoai = false;
+            await TaiDanhSachTaiKhoanAsync();
+        }
+    }
+
+    private async Task DoiTrangThaiKhoaAsync(int maNguoiDung)
+    {
+        var ketQua = await DichVuXacThuc.DoiTrangThaiKhoaTaiKhoanAsync(maNguoiDung);
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        await TaiDanhSachTaiKhoanAsync();
+    }
+}

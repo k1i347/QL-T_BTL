@@ -1,0 +1,364 @@
+@page "/catalog"
+@attribute [Authorize(Roles = "Admin")]
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+
+<PageTitle>Quản lý Danh mục</PageTitle>
+
+<div class="pagehead">
+    <div>
+        <h1>Quản lý danh mục dùng chung</h1>
+        <p>Quản lý lớp học, giảng viên (tự động cấp tài khoản), môn học, phòng học, đơn vị và năm học — đồng bộ hai chiều với SQL Server (SSMS).</p>
+    </div>
+    <div class="actions">
+        <button class="mbtn primary" @onclick="MoHopThoaiThemMoi">＋ Thêm mới</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_thongBaoTrangThai))
+{
+    <div class="notice @(_thaoTacThanhCong ? "good" : "bad") mb-3">@_thongBaoTrangThai</div>
+}
+
+<div class="mtabs">
+    <button class="@(_tabDangChon == 1 ? "active" : "")" @onclick="() => ChuyenTab(1)">Lớp học (@_danhSachLop.Count)</button>
+    <button class="@(_tabDangChon == 2 ? "active" : "")" @onclick="() => ChuyenTab(2)">Giáo viên (@_danhSachGiaoVien.Count)</button>
+    <button class="@(_tabDangChon == 3 ? "active" : "")" @onclick="() => ChuyenTab(3)">Môn học (@_danhSachMonHoc.Count)</button>
+    <button class="@(_tabDangChon == 4 ? "active" : "")" @onclick="() => ChuyenTab(4)">Phòng học (@_danhSachPhongHoc.Count)</button>
+    <button class="@(_tabDangChon == 5 ? "active" : "")" @onclick="() => ChuyenTab(5)">Khoa / Đơn vị (@_danhSachKhoa.Count)</button>
+    <button class="@(_tabDangChon == 6 ? "active" : "")" @onclick="() => ChuyenTab(6)">Năm học (@_danhSachNamHoc.Count)</button>
+</div>
+
+<div class="mcard">
+    <div class="cardbody">
+        <div class="toolbar">
+            <input class="search" placeholder="Tìm kiếm theo mã hoặc tên..." @bind="_tuKhoaTimKiem" @bind:event="oninput" />
+            <span class="muted" style="font-size:12.5px;">Tổng số: <b>@TongSoBanGhiTabHienTai</b> bản ghi</span>
+        </div>
+
+        <div class="tablewrap">
+            @if (_tabDangChon == 1)
+            {
+                <table class="data">
+                    <thead><tr><th>Mã lớp</th><th>Tên lớp</th><th>Chuyên ngành</th><th>Khóa</th><th>Sĩ số</th><th>Khoa / Đơn vị</th><th>Thao tác</th></tr></thead>
+                    <tbody>
+                        @foreach (var lop in LocTheoTuKhoa(_danhSachLop, x => $"{x.Code} {x.Name} {x.MajorName} {x.CohortName} {x.Department?.Name}"))
+                        {
+                            <tr>
+                                <td><b>@lop.Code</b></td>
+                                <td>@lop.Name</td>
+                                <td><span class="tag blue">@lop.MajorCode</span> @lop.MajorName</td>
+                                <td>@lop.CohortName (@lop.CohortYear)</td>
+                                <td>@lop.StudentCount HV</td>
+                                <td>@lop.Department?.Name</td>
+                                <td>
+                                    <button class="mbtn small" @onclick="() => MoSuaLop(lop)">Sửa</button>
+                                    <button class="mbtn small danger" @onclick="() => XoaLop(lop.Id)">Xóa</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else if (_tabDangChon == 2)
+            {
+                <table class="data">
+                    <thead><tr><th>Mã GV</th><th>Họ và tên</th><th>Email / SĐT</th><th>Chuyên môn</th><th>Đơn vị</th><th>Thao tác</th></tr></thead>
+                    <tbody>
+                        @foreach (var giaoVien in LocTheoTuKhoa(_danhSachGiaoVien, x => $"{x.Code} {x.FullName} {x.Specialization} {x.Department?.Name}"))
+                        {
+                            <tr>
+                                <td><b>@giaoVien.Code</b></td>
+                                <td>@giaoVien.FullName</td>
+                                <td class="muted">@giaoVien.Email · @giaoVien.Phone</td>
+                                <td>@giaoVien.Specialization</td>
+                                <td>@giaoVien.Department?.Name</td>
+                                <td>
+                                    <button class="mbtn small" @onclick="() => MoSuaGiaoVien(giaoVien)">Sửa</button>
+                                    <button class="mbtn small danger" @onclick="() => XoaGiaoVien(giaoVien.Id)">Xóa</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else if (_tabDangChon == 3)
+            {
+                <table class="data">
+                    <thead><tr><th>Mã môn</th><th>VT</th><th>Tên môn học</th><th>Đơn vị</th><th>Thao tác</th></tr></thead>
+                    <tbody>
+                        @foreach (var monHoc in LocTheoTuKhoa(_danhSachMonHoc, x => $"{x.Code} {x.ShortCode} {x.Name}"))
+                        {
+                            <tr>
+                                <td><b>@monHoc.Code</b></td>
+                                <td><span class="tag blue">@monHoc.ShortCode</span></td>
+                                <td>@monHoc.Name</td>
+                                <td>@monHoc.Department?.Name</td>
+                                <td>
+                                    <button class="mbtn small" @onclick="() => MoSuaMonHoc(monHoc)">Sửa</button>
+                                    <button class="mbtn small danger" @onclick="() => XoaMonHoc(monHoc.Id)">Xóa</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else if (_tabDangChon == 4)
+            {
+                <table class="data">
+                    <thead><tr><th>Mã phòng</th><th>Tên phòng</th><th>Sức chứa</th><th>Loại phòng</th><th>Tòa nhà</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+                    <tbody>
+                        @foreach (var phong in LocTheoTuKhoa(_danhSachPhongHoc, x => $"{x.Code} {x.Name} {x.Building}"))
+                        {
+                            <tr>
+                                <td><b>@phong.Code</b></td><td>@phong.Name</td><td>@phong.Capacity chỗ</td><td>@phong.RoomType.ToLabel()</td><td>@phong.Building</td>
+                                <td><span class="tag @(phong.IsAvailable ? "green" : "amber")">@(phong.IsAvailable ? "Sẵn sàng" : "Bảo trì")</span></td>
+                                <td>
+                                    <button class="mbtn small" @onclick="() => MoSuaPhong(phong)">Sửa</button>
+                                    <button class="mbtn small danger" @onclick="() => XoaPhong(phong.Id)">Xóa</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else if (_tabDangChon == 5)
+            {
+                <table class="data">
+                    <thead><tr><th>Mã ĐV</th><th>Tên khoa / đơn vị</th><th>Mô tả</th><th>Thao tác</th></tr></thead>
+                    <tbody>
+                        @foreach (var khoa in LocTheoTuKhoa(_danhSachKhoa, x => $"{x.Code} {x.Name}"))
+                        {
+                            <tr>
+                                <td><b>@khoa.Code</b></td><td>@khoa.Name</td><td class="muted">@khoa.Description</td>
+                                <td>
+                                    <button class="mbtn small" @onclick="() => MoSuaKhoa(khoa)">Sửa</button>
+                                    <button class="mbtn small danger" @onclick="() => XoaKhoa(khoa.Id)">Xóa</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else if (_tabDangChon == 6)
+            {
+                <table class="data">
+                    <thead><tr><th>Năm học</th><th>Tên kỳ</th><th>Từ ngày</th><th>Đến ngày</th><th>Số tuần</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+                    <tbody>
+                        @foreach (var namHoc in _danhSachNamHoc)
+                        {
+                            <tr>
+                                <td><b>@namHoc.AcademicYear</b></td><td>@namHoc.Name</td>
+                                <td>@namHoc.StartDate.ToString("dd/MM/yyyy")</td><td>@namHoc.EndDate.ToString("dd/MM/yyyy")</td><td>@namHoc.TotalWeeks</td>
+                                <td>
+                                    @if (namHoc.IsCurrent) { <span class="tag green">Hiện hành</span> }
+                                    else { <button class="mbtn small" @onclick="() => DatNamHocHienHanh(namHoc.Id)">Đặt hiện hành</button> }
+                                </td>
+                                <td>
+                                    <button class="mbtn small" @onclick="() => MoSuaNamHoc(namHoc)">Sửa</button>
+                                    <button class="mbtn small danger" @onclick="() => XoaNamHoc(namHoc.Id)">Xóa</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Hộp thoại Thêm / Sửa danh mục -->
+<div class="modalback @(_dangHienHopThoai ? "show" : "")" @onclick="DongHopThoai">
+    <div class="mmodal" @onclick:stopPropagation="true">
+        <div class="modalhead">
+            <h3>@_tieuDeHopThoai</h3>
+            <button type="button" class="mclose" @onclick="DongHopThoai">×</button>
+        </div>
+        <div class="modalbody">
+            @if (_tabDangChon == 1)
+            {
+                <div class="formgrid">
+                    <div class="field"><label>Mã lớp *</label><input @bind="_lopDangSua.Code" /></div>
+                    <div class="field"><label>Khóa đào tạo (VD: D56)</label><input @bind="_lopDangSua.CohortName" /></div>
+                    <div class="field full"><label>Tên lớp *</label><input @bind="_lopDangSua.Name" /></div>
+                    <div class="field"><label>Mã chuyên ngành (VD: ANM)</label><input @bind="_lopDangSua.MajorCode" /></div>
+                    <div class="field"><label>Tên chuyên ngành</label><input @bind="_lopDangSua.MajorName" /></div>
+                    <div class="field"><label>Sĩ số học viên *</label><input type="number" @bind="_lopDangSua.StudentCount" /></div>
+                    <div class="field"><label>Khoa / Đơn vị</label><select @bind="_lopDangSua.DepartmentId">@foreach (var khoa in _danhSachKhoa) { <option value="@khoa.Id">@khoa.Name</option> }</select></div>
+                </div>
+            }
+            else if (_tabDangChon == 2)
+            {
+                <div class="formgrid">
+                    <div class="field"><label>Mã giáo viên *</label><input @bind="_giaoVienDangSua.Code" /></div>
+                    <div class="field"><label>Khoa / Đơn vị</label><select @bind="_giaoVienDangSua.DepartmentId">@foreach (var khoa in _danhSachKhoa) { <option value="@khoa.Id">@khoa.Name</option> }</select></div>
+                    <div class="field full"><label>Họ và tên *</label><input @bind="_giaoVienDangSua.FullName" /></div>
+                    <div class="field"><label>Email</label><input @bind="_giaoVienDangSua.Email" /></div>
+                    <div class="field"><label>Số điện thoại</label><input @bind="_giaoVienDangSua.Phone" /></div>
+                    <div class="field full"><label>Chuyên môn giảng dạy</label><input @bind="_giaoVienDangSua.Specialization" /></div>
+                </div>
+                @if (_giaoVienDangSua.Id == 0)
+                {
+                    <div class="notice mt-3">Hệ thống sẽ tự động cấp tài khoản đăng nhập riêng cho giáo viên theo mã GV (mật khẩu mặc định: <code>123456</code>).</div>
+                }
+            }
+            else if (_tabDangChon == 3)
+            {
+                <div class="formgrid">
+                    <div class="field"><label>Mã môn *</label><input @bind="_monHocDangSua.Code" /></div>
+                    <div class="field"><label>Viết tắt (VT) *</label><input @bind="_monHocDangSua.ShortCode" /></div>
+                    <div class="field full"><label>Tên môn học *</label><input @bind="_monHocDangSua.Name" /></div>
+                    <div class="field full"><label>Khoa / Đơn vị phụ trách</label><select @bind="_monHocDangSua.DepartmentId">@foreach (var khoa in _danhSachKhoa) { <option value="@khoa.Id">@khoa.Name</option> }</select></div>
+                </div>
+            }
+            else if (_tabDangChon == 4)
+            {
+                <div class="formgrid">
+                    <div class="field"><label>Mã phòng *</label><input @bind="_phongHocDangSua.Code" /></div>
+                    <div class="field"><label>Tòa nhà</label><input @bind="_phongHocDangSua.Building" /></div>
+                    <div class="field full"><label>Tên phòng *</label><input @bind="_phongHocDangSua.Name" /></div>
+                    <div class="field"><label>Sức chứa (HV)</label><input type="number" @bind="_phongHocDangSua.Capacity" /></div>
+                    <div class="field"><label>Loại phòng</label><select @bind="_phongHocDangSua.RoomType">@foreach (var loaiPhong in Enum.GetValues<RoomType>()) { <option value="@loaiPhong">@loaiPhong.ToLabel()</option> }</select></div>
+                    <div class="field full">
+                        <label><input type="checkbox" style="width:auto;" @bind="_phongHocDangSua.IsAvailable" /> Sẵn sàng sử dụng</label>
+                    </div>
+                </div>
+            }
+            else if (_tabDangChon == 5)
+            {
+                <div class="formgrid">
+                    <div class="field"><label>Mã đơn vị *</label><input @bind="_khoaDangSua.Code" /></div>
+                    <div class="field"><label>Tên đơn vị *</label><input @bind="_khoaDangSua.Name" /></div>
+                    <div class="field full"><label>Mô tả</label><textarea rows="2" @bind="_khoaDangSua.Description"></textarea></div>
+                </div>
+            }
+            else if (_tabDangChon == 6)
+            {
+                <div class="formgrid">
+                    <div class="field"><label>Năm học (vd: 2026-2027) *</label><input @bind="_namHocDangSua.AcademicYear" /></div>
+                    <div class="field"><label>Tên kỳ *</label><input @bind="_namHocDangSua.Name" /></div>
+                    <div class="field"><label>Từ ngày</label><input type="date" @bind="_namHocDangSua.StartDate" /></div>
+                    <div class="field"><label>Đến ngày</label><input type="date" @bind="_namHocDangSua.EndDate" /></div>
+                    <div class="field"><label>Tổng số tuần</label><input type="number" @bind="_namHocDangSua.TotalWeeks" /></div>
+                    <div class="field"><label><input type="checkbox" style="width:auto;" @bind="_namHocDangSua.IsCurrent" /> Năm học hiện hành</label></div>
+                </div>
+            }
+        </div>
+        <div class="modalfoot">
+            <button type="button" class="mbtn" @onclick="DongHopThoai">Hủy</button>
+            <button type="button" class="mbtn primary" @onclick="LuuDuLieuHopThoai">Lưu thông tin</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private int _tabDangChon = 1;
+    private string _tuKhoaTimKiem = string.Empty;
+    private string _thongBaoTrangThai = string.Empty;
+    private bool _thaoTacThanhCong;
+    private bool _dangHienHopThoai;
+    private string _tieuDeHopThoai = string.Empty;
+
+    private List<Department> _danhSachKhoa = new();
+    private List<AcademicTerm> _danhSachNamHoc = new();
+    private List<ClassGroup> _danhSachLop = new();
+    private List<Teacher> _danhSachGiaoVien = new();
+    private List<Subject> _danhSachMonHoc = new();
+    private List<Room> _danhSachPhongHoc = new();
+
+    private Department _khoaDangSua = new();
+    private AcademicTerm _namHocDangSua = new();
+    private ClassGroup _lopDangSua = new();
+    private Teacher _giaoVienDangSua = new();
+    private Subject _monHocDangSua = new();
+    private Room _phongHocDangSua = new() { IsAvailable = true };
+
+    private int TongSoBanGhiTabHienTai => _tabDangChon switch
+    {
+        1 => _danhSachLop.Count,
+        2 => _danhSachGiaoVien.Count,
+        3 => _danhSachMonHoc.Count,
+        4 => _danhSachPhongHoc.Count,
+        5 => _danhSachKhoa.Count,
+        _ => _danhSachNamHoc.Count
+    };
+
+    protected override async Task OnInitializedAsync() => await TaiTatCaDanhMucAsync();
+
+    private async Task TaiTatCaDanhMucAsync()
+    {
+        _danhSachKhoa = await DichVuDanhMuc.LayDanhSachKhoaAsync();
+        _danhSachNamHoc = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        _danhSachLop = await DichVuDanhMuc.LayDanhSachLopHocAsync();
+        _danhSachGiaoVien = await DichVuDanhMuc.LayDanhSachGiaoVienAsync();
+        _danhSachMonHoc = await DichVuDanhMuc.LayDanhSachMonHocAsync();
+        _danhSachPhongHoc = await DichVuDanhMuc.LayDanhSachPhongHocAsync();
+    }
+
+    private void ChuyenTab(int soTab)
+    {
+        _tabDangChon = soTab;
+        _tuKhoaTimKiem = string.Empty;
+    }
+
+    private IEnumerable<T> LocTheoTuKhoa<T>(List<T> danhSachGoc, Func<T, string> hamLayChuoiTimKiem)
+        => string.IsNullOrWhiteSpace(_tuKhoaTimKiem)
+            ? danhSachGoc
+            : danhSachGoc.Where(phanTu => hamLayChuoiTimKiem(phanTu).Contains(_tuKhoaTimKiem.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private void MoHopThoaiThemMoi()
+    {
+        int maKhoaMacDinh = _danhSachKhoa.FirstOrDefault()?.Id ?? 0;
+        _lopDangSua = new ClassGroup { DepartmentId = maKhoaMacDinh, StudentCount = 45, CohortYear = 2026, CohortName = "D56", MajorCode = "ANM", MajorName = "An ninh mạng và phòng chống tội phạm" };
+        _giaoVienDangSua = new Teacher { DepartmentId = maKhoaMacDinh };
+        _monHocDangSua = new Subject { DepartmentId = maKhoaMacDinh, Credits = 2, DefaultTotalPeriods = 42, HasFinalExam = true };
+        _phongHocDangSua = new Room { IsAvailable = true, Capacity = 55 };
+        _khoaDangSua = new Department();
+        _namHocDangSua = new AcademicTerm();
+        _tieuDeHopThoai = "Thêm mới dữ liệu danh mục";
+        _dangHienHopThoai = true;
+    }
+
+    private void MoSuaLop(ClassGroup lop) { _lopDangSua = new() { Id = lop.Id, Code = lop.Code, Name = lop.Name, StudentCount = lop.StudentCount, CohortYear = lop.CohortYear, CohortName = lop.CohortName, MajorCode = lop.MajorCode, MajorName = lop.MajorName, DepartmentId = lop.DepartmentId }; _tieuDeHopThoai = $"Cập nhật lớp {lop.Code}"; _dangHienHopThoai = true; }
+    private void MoSuaGiaoVien(Teacher gv) { _giaoVienDangSua = new() { Id = gv.Id, Code = gv.Code, FullName = gv.FullName, Email = gv.Email, Phone = gv.Phone, Specialization = gv.Specialization, DepartmentId = gv.DepartmentId }; _tieuDeHopThoai = $"Cập nhật GV {gv.Code}"; _dangHienHopThoai = true; }
+    private void MoSuaMonHoc(Subject mon) { _monHocDangSua = new() { Id = mon.Id, Code = mon.Code, ShortCode = mon.ShortCode, Name = mon.Name, Credits = mon.Credits, DefaultTotalPeriods = mon.DefaultTotalPeriods, DefaultRoomType = mon.DefaultRoomType, HasFinalExam = mon.HasFinalExam, DepartmentId = mon.DepartmentId }; _tieuDeHopThoai = $"Cập nhật môn {mon.ShortCode}"; _dangHienHopThoai = true; }
+    private void MoSuaPhong(Room phong) { _phongHocDangSua = new() { Id = phong.Id, Code = phong.Code, Name = phong.Name, Capacity = phong.Capacity, RoomType = phong.RoomType, Building = phong.Building, IsAvailable = phong.IsAvailable }; _tieuDeHopThoai = $"Cập nhật phòng {phong.Code}"; _dangHienHopThoai = true; }
+    private void MoSuaKhoa(Department khoa) { _khoaDangSua = new() { Id = khoa.Id, Code = khoa.Code, Name = khoa.Name, Description = khoa.Description }; _tieuDeHopThoai = $"Cập nhật đơn vị {khoa.Code}"; _dangHienHopThoai = true; }
+    private void MoSuaNamHoc(AcademicTerm namHoc) { _namHocDangSua = new() { Id = namHoc.Id, AcademicYear = namHoc.AcademicYear, Name = namHoc.Name, StartDate = namHoc.StartDate, EndDate = namHoc.EndDate, TotalWeeks = namHoc.TotalWeeks, IsCurrent = namHoc.IsCurrent }; _tieuDeHopThoai = $"Cập nhật năm học {namHoc.AcademicYear}"; _dangHienHopThoai = true; }
+    private void DongHopThoai() => _dangHienHopThoai = false;
+
+    private async Task LuuDuLieuHopThoai()
+    {
+        KetQuaXuLy ketQua = _tabDangChon switch
+        {
+            1 => await DichVuDanhMuc.LuuLopHocAsync(_lopDangSua),
+            2 => await DichVuDanhMuc.LuuGiaoVienAsync(_giaoVienDangSua),
+            3 => await DichVuDanhMuc.LuuMonHocAsync(_monHocDangSua),
+            4 => await DichVuDanhMuc.LuuPhongHocAsync(_phongHocDangSua),
+            5 => await DichVuDanhMuc.LuuKhoaAsync(_khoaDangSua),
+            _ => await DichVuDanhMuc.LuuNamHocAsync(_namHocDangSua)
+        };
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        if (ketQua.ThanhCong)
+        {
+            _dangHienHopThoai = false;
+            await TaiTatCaDanhMucAsync();
+        }
+    }
+
+    private async Task ThucHienThaoTacVaTaiLai(Task<KetQuaXuLy> tacVu)
+    {
+        var ketQua = await tacVu;
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        if (ketQua.ThanhCong) await TaiTatCaDanhMucAsync();
+    }
+
+    private Task XoaLop(int maLop) => ThucHienThaoTacVaTaiLai(DichVuDanhMuc.XoaLopHocAsync(maLop));
+    private Task XoaGiaoVien(int maGiaoVien) => ThucHienThaoTacVaTaiLai(DichVuDanhMuc.XoaGiaoVienAsync(maGiaoVien));
+    private Task XoaMonHoc(int maMon) => ThucHienThaoTacVaTaiLai(DichVuDanhMuc.XoaMonHocAsync(maMon));
+    private Task XoaPhong(int maPhong) => ThucHienThaoTacVaTaiLai(DichVuDanhMuc.XoaPhongHocAsync(maPhong));
+    private Task XoaKhoa(int maKhoa) => ThucHienThaoTacVaTaiLai(DichVuDanhMuc.XoaKhoaAsync(maKhoa));
+    private Task XoaNamHoc(int maNamHoc) => ThucHienThaoTacVaTaiLai(DichVuDanhMuc.XoaNamHocAsync(maNamHoc));
+    private Task DatNamHocHienHanh(int maNamHoc) => ThucHienThaoTacVaTaiLai(DichVuDanhMuc.DatNamHocHienHanhAsync(maNamHoc));
+}

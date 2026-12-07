@@ -1,0 +1,8 @@
+@inject NavigationManager DieuHuong
+
+@code {
+    protected override void OnInitialized()
+    {
+        DieuHuong.NavigateTo("/login", forceLoad: true);
+    }
+}

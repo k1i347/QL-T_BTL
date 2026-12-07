@@ -1,0 +1,60 @@
+@page "/login"
+@attribute [AllowAnonymous]
+
+<PageTitle>Đăng nhập - Hệ thống Quản lý Đào tạo</PageTitle>
+
+<div class="min-vh-100 d-flex align-items-center justify-content-center p-3"
+     style="background: linear-gradient(135deg, #102b4e 0%, #173d68 55%, #2376c9 100%);">
+    <div class="mcard" style="width: 100%; max-width: 490px; padding: 32px;">
+        <div class="d-flex align-items-center gap-3 mb-4">
+            <img src="/images/logo-hvannd.jpg" alt="Logo Học viện An ninh nhân dân" class="login-logo" />
+            <div>
+                <h4 class="fw-bold mb-0" style="color:#152d49;">HỆ THỐNG QUẢN LÝ ĐÀO TẠO</h4>
+                <div class="muted" style="font-size:12.5px;">Học viện An ninh nhân dân · Xếp TKB tự động 52 tuần</div>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrEmpty(ThongBaoLoi))
+        {
+            <div class="notice bad mb-3">@ThongBaoLoi</div>
+        }
+
+        <form method="post" action="/auth/login">
+            <div class="field mb-3">
+                <label>Tên đăng nhập *</label>
+                <input type="text" name="username" value="@_tenDangNhap" required placeholder="Nhập tên đăng nhập..." />
+            </div>
+            <div class="field mb-3">
+                <label>Mật khẩu *</label>
+                <input type="password" name="password" value="@_matKhau" required placeholder="Nhập mật khẩu..." />
+            </div>
+            <button type="submit" class="mbtn primary w-100 justify-content-center" style="padding:10px;">
+                Đăng nhập hệ thống
+            </button>
+        </form>
+
+        <hr style="border:0; border-top:1px solid var(--line); margin:20px 0 14px;" />
+        <div class="muted mb-2" style="font-size:12px; font-weight:600;">
+            Tài khoản mẫu theo 3 vai trò (mật khẩu: <code>123456</code>):
+        </div>
+        <div class="actions">
+            <button type="button" class="mbtn small primary" @onclick='() => DienTaiKhoanMau("admin")'>Quản trị &amp; Phòng ĐT (admin)</button>
+            <button type="button" class="mbtn small" @onclick='() => DienTaiKhoanMau("gv01")'>Giáo viên (gv01..gv30)</button>
+            <button type="button" class="mbtn small" @onclick='() => DienTaiKhoanMau("sv01")'>Sinh viên (sv01..sv06)</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")]
+    public string? ThongBaoLoi { get; set; }
+
+    private string _tenDangNhap = "admin";
+    private string _matKhau = "123456";
+
+    private void DienTaiKhoanMau(string tenDangNhapMau)
+    {
+        _tenDangNhap = tenDangNhapMau;
+        _matKhau = "123456";
+    }
+}

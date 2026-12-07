@@ -1,0 +1,216 @@
+@page "/scheduler"
+@attribute [Authorize(Roles = "Admin")]
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuDaoTaoVaRangBuoc DichVuDaoTao
+@inject DichVuXepLichTuDong DichVuXepLich
+@inject DichVuTraCuuVaBaoCao DichVuTraCuu
+
+<PageTitle>Xếp lịch học tự động</PageTitle>
+
+<div class="pagehead">
+    <div>
+        <h1>Xếp lịch học tự động (52 tuần)</h1>
+        <p>Sinh phương án thời khóa biểu cả năm cho toàn bộ các lớp từ dữ liệu đầu vào và tối ưu ràng buộc mềm.</p>
+    </div>
+    <div class="actions">
+        @if (_ketQuaXepLich?.ThanhCong == true && _ketQuaXepLich.PhienBanLich is not null)
+        {
+            <a href="/timetable-manage" class="mbtn success">Chuyển sang Duyệt &amp; Công bố →</a>
+        }
+    </div>
+</div>
+
+<div class="grid two">
+    <div class="mcard">
+        <div class="cardhead">
+            <h3>Thiết lập phương án</h3>
+            <span class="tag blue">CSP Backtracking + MRV</span>
+        </div>
+        <div class="cardbody">
+            <div class="field mb-3">
+                <label>Năm học</label>
+                <select value="@_maNamHocDangChon" @onchange="KhiDoiNamHoc">
+                    @foreach (var namHoc in _danhSachNamHoc)
+                    {
+                        <option value="@namHoc.Id">@namHoc.AcademicYear - @namHoc.Name @(namHoc.IsCurrent ? "(Hiện hành)" : "")</option>
+                    }
+                </select>
+            </div>
+            <div class="field mb-3">
+                <label>Tên phương án dự thảo</label>
+                <input @bind="_tenPhienBanDuThao" placeholder="VD: Lịch giảng dạy Năm học 2026-2027 (Đợt mới)" />
+            </div>
+            <div class="notice mb-3">
+                Thuật toán tự động giải lịch học chính khóa 52 tuần cho tất cả <strong>@_danhSachLop.Count lớp</strong>, tránh các ngày nghỉ/sự kiện toàn trường và kiểm tra sức chứa phòng (lịch thi kết thúc học phần xếp riêng tại mục <b>Lịch thi các lớp</b>).
+            </div>
+            <div class="actions">
+                <button class="mbtn" @onclick="KiemTraDuLieuDauVao" disabled="@_dangChayThuatToan">1. Kiểm tra dữ liệu đầu vào</button>
+                <button class="mbtn primary" @onclick="ChayXepLichTuDong" disabled="@_dangChayThuatToan">
+                    @(_dangChayThuatToan ? "Đang xếp lịch 52 tuần..." : "▶ Chạy xếp lịch tự động")
+                </button>
+            </div>
+
+            @if (_daKiemTraDauVao)
+            {
+                <div class="mt-3">
+                    @if (_danhSachLoiDauVao.Count == 0)
+                    {
+                        <div class="notice good">✔ Dữ liệu đầu vào hợp lệ và sẵn sàng chạy thuật toán.</div>
+                    }
+                    else
+                    {
+                        <div class="notice bad">
+                            <b>Phát hiện lỗi dữ liệu đầu vào:</b>
+                            <ul class="mb-0 mt-1">@foreach (var loi in _danhSachLoiDauVao) { <li>@loi</li> }</ul>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="grid">
+        <div class="mcard">
+            <div class="cardhead"><h3>Điều kiện đầu vào</h3></div>
+            <div class="cardbody" style="display:grid; gap:10px;">
+                <div class="d-flex justify-content-between"><span class="muted">Lớp học toàn trường</span><b>@_danhSachLop.Count lớp</b></div>
+                <div class="d-flex justify-content-between"><span class="muted">Phân công giảng dạy</span><b>@_tongSoPhanCong phân công</b></div>
+                <div class="d-flex justify-content-between"><span class="muted">Giáo viên</span><b>@_tongSoGiaoVien giảng viên</b></div>
+                <div class="d-flex justify-content-between"><span class="muted">Phòng học khả dụng</span><b>@_tongSoPhongKhaDung phòng</b></div>
+            </div>
+        </div>
+
+        <div class="mcard">
+            <div class="cardhead"><h3>Các ràng buộc cứng</h3></div>
+            <div class="cardbody">
+                <ul class="mb-0 ps-3" style="line-height:1.9;">
+                    <li>Không trùng lớp, trùng giáo viên, trùng phòng cùng Tuần/Thứ/Ca.</li>
+                    <li>Đủ sức chứa phòng học (số lượng học viên có thể chứa).</li>
+                    <li>Tránh lịch bận giáo viên và các ngày nghỉ/Tết trong năm.</li>
+                    <li>Đủ tổng số tiết kế hoạch cho toàn bộ 52 tuần.</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (_ketQuaXepLich is not null)
+{
+    <div class="mt-4">
+        @if (_ketQuaXepLich.ThanhCong && _ketQuaXepLich.PhienBanLich is not null)
+        {
+            <div class="grid stats">
+                <div class="mcard stat"><div><div class="label">Buổi học chính khóa đã tạo</div><strong>@_ketQuaXepLich.TongSoBuoiDaTao</strong></div><div class="staticon">▦</div></div>
+                <div class="mcard stat"><div><div class="label">Thời gian giải</div><strong>@_ketQuaXepLich.ThoiGianGiaiMs ms</strong></div><div class="staticon">◷</div></div>
+                <div class="mcard stat"><div><div class="label">Điểm phạt mềm</div><strong>@_ketQuaXepLich.DiemPhatSauToiUu</strong></div><div class="staticon">✧</div></div>
+                <div class="mcard stat"><div><div class="label">Số tiết trống</div><strong>@_ketQuaXepLich.SoTietTrong</strong></div><div class="staticon">✓</div></div>
+            </div>
+
+            <div class="mcard">
+                <div class="cardhead">
+                    <h3>Xem trước biểu mẫu 52 tuần: @_ketQuaXepLich.PhienBanLich.Name</h3>
+                    <div class="field" style="min-width:220px;">
+                        <select value="@_maLopXemTruoc" @onchange="KhiDoiLopXemTruoc">
+                            @foreach (var lop in _danhSachLop) { <option value="@lop.Id">@lop.Code - @lop.Name</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="cardbody">
+                    <BangThoiKhoaBieu52Tuan DuLieu="_duLieuXemTruoc" />
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="notice bad">
+                <b>✖ Không thể xếp lịch tự động (Không ép sinh lịch sai ràng buộc cứng):</b>
+                <ul class="mb-0 mt-1">@foreach (var lyDo in _ketQuaXepLich.DanhSachLyDoThatBai) { <li>@lyDo</li> }</ul>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? TrangThaiXacThucTask { get; set; }
+
+    private int _maNamHocDangChon;
+    private string _tenPhienBanDuThao = string.Empty;
+    private bool _dangChayThuatToan;
+    private bool _daKiemTraDauVao;
+    private List<string> _danhSachLoiDauVao = new();
+    private KetQuaXepLichTuDong? _ketQuaXepLich;
+    private int _maLopXemTruoc;
+    private DuLieuThoiKhoaBieuNam? _duLieuXemTruoc;
+
+    private List<AcademicTerm> _danhSachNamHoc = new();
+    private List<ClassGroup> _danhSachLop = new();
+    private int _tongSoGiaoVien;
+    private int _tongSoPhongKhaDung;
+    private int _tongSoPhanCong;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _danhSachNamHoc = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        _danhSachLop = await DichVuDanhMuc.LayDanhSachLopHocAsync();
+        _tongSoGiaoVien = (await DichVuDanhMuc.LayDanhSachGiaoVienAsync()).Count;
+        _tongSoPhongKhaDung = (await DichVuDanhMuc.LayDanhSachPhongHocAsync()).Count(p => p.IsAvailable);
+        _maLopXemTruoc = _danhSachLop.FirstOrDefault()?.Id ?? 0;
+
+        var namHienHanh = _danhSachNamHoc.FirstOrDefault(n => n.IsCurrent) ?? _danhSachNamHoc.FirstOrDefault();
+        if (namHienHanh is not null)
+        {
+            _maNamHocDangChon = namHienHanh.Id;
+            _tongSoPhanCong = (await DichVuDaoTao.LayDanhSachPhanCongAsync(_maNamHocDangChon)).Count;
+        }
+    }
+
+    private async Task KhiDoiNamHoc(ChangeEventArgs suKienThayDoi)
+    {
+        if (int.TryParse(suKienThayDoi.Value?.ToString(), out var maNam))
+        {
+            _maNamHocDangChon = maNam;
+            _daKiemTraDauVao = false;
+            _ketQuaXepLich = null;
+            _duLieuXemTruoc = null;
+            _tongSoPhanCong = (await DichVuDaoTao.LayDanhSachPhanCongAsync(_maNamHocDangChon)).Count;
+        }
+    }
+
+    private async Task KhiDoiLopXemTruoc(ChangeEventArgs suKienThayDoi)
+    {
+        if (int.TryParse(suKienThayDoi.Value?.ToString(), out var maLop))
+        {
+            _maLopXemTruoc = maLop;
+            await TaiXemTruocAsync();
+        }
+    }
+
+    private async Task KiemTraDuLieuDauVao()
+    {
+        _danhSachLoiDauVao = await DichVuDaoTao.KiemTraDuLieuDauVaoXepLichAsync(_maNamHocDangChon);
+        _daKiemTraDauVao = true;
+    }
+
+    private async Task ChayXepLichTuDong()
+    {
+        _dangChayThuatToan = true;
+        StateHasChanged();
+        try
+        {
+            var (maNguoiDung, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+            _ketQuaXepLich = await DichVuXepLich.XepLichTuDongCaNamAsync(_maNamHocDangChon, maNguoiDung, _tenPhienBanDuThao);
+            await TaiXemTruocAsync();
+        }
+        finally
+        {
+            _dangChayThuatToan = false;
+        }
+    }
+
+    private async Task TaiXemTruocAsync()
+    {
+        if (_ketQuaXepLich?.PhienBanLich is null || _maLopXemTruoc <= 0) return;
+        _duLieuXemTruoc = await DichVuTraCuu.LayDuLieuThoiKhoaBieuNamAsync(
+            _maNamHocDangChon, maLopHoc: _maLopXemTruoc, maPhienBanCuThe: _ketQuaXepLich.PhienBanLich.Id, baoGomLichThi: false);
+    }
+}

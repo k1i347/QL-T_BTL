@@ -1,0 +1,97 @@
+﻿<div class="brand">
+    <img src="/images/logo-hvannd.jpg" alt="Logo Học viện An ninh nhân dân" class="brand-logo" />
+    <div>
+        <b>QUẢN LÝ ĐÀO TẠO</b>
+        <small>HỌC VIỆN AN NINH NHÂN DÂN</small>
+    </div>
+</div>
+
+<nav class="nav" @onclick="NotifyNavigate">
+    <div class="navlabel">Tổng quan</div>
+    <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+        <span class="ico">▦</span>
+        <span>Trang chủ</span>
+    </NavLink>
+
+    <div class="navlabel">Tra cứu &amp; Kế hoạch</div>
+    <NavLink class="nav-link" href="lookup">
+        <span class="ico">◷</span>
+        <span>Thời khóa biểu</span>
+    </NavLink>
+    <NavLink class="nav-link" href="exams">
+        <span class="ico">✎</span>
+        <span>Lịch thi các lớp</span>
+    </NavLink>
+
+    <AuthorizeView Roles="Admin">
+        <Authorized>
+            <div class="navlabel">Quản lý dữ liệu</div>
+            <NavLink class="nav-link" href="catalog">
+                <span class="ico">▤</span>
+                <span>Danh mục (Lớp, GV, Phòng, Môn)</span>
+            </NavLink>
+            <NavLink class="nav-link" href="training">
+                <span class="ico">▥</span>
+                <span>Quản lý đào tạo</span>
+            </NavLink>
+
+            <div class="navlabel">Tổ chức đào tạo</div>
+            <NavLink class="nav-link" href="scheduler">
+                <span class="ico">✧</span>
+                <span>Xếp lịch tự động</span>
+            </NavLink>
+            <NavLink class="nav-link" href="timetable-manage">
+                <span class="ico">✎</span>
+                <span>Sửa lịch, Duyệt &amp; Lưu vết</span>
+            </NavLink>
+            <NavLink class="nav-link" href="emergency">
+                <span class="ico">✦</span>
+                <span>Sự kiện đột xuất &amp; Học bù</span>
+            </NavLink>
+
+            <div class="navlabel">Báo cáo</div>
+            <NavLink class="nav-link" href="reports">
+                <span class="ico">▧</span>
+                <span>Báo cáo tổng kết &amp; Xuất PDF</span>
+            </NavLink>
+        </Authorized>
+    </AuthorizeView>
+
+    <AuthorizeView Roles="GiaoVien">
+        <Authorized>
+            <div class="navlabel">Giảng dạy</div>
+            <NavLink class="nav-link" href="training">
+                <span class="ico">▥</span>
+                <span>Đăng ký Lịch bận</span>
+            </NavLink>
+        </Authorized>
+    </AuthorizeView>
+
+    <AuthorizeView Roles="Admin">
+        <Authorized>
+            <div class="navlabel">Hệ thống</div>
+            <NavLink class="nav-link" href="users">
+                <span class="ico">♙</span>
+                <span>Người dùng &amp; Phân quyền</span>
+            </NavLink>
+        </Authorized>
+    </AuthorizeView>
+
+    <div class="navlabel">Cá nhân</div>
+    <NavLink class="nav-link" href="profile">
+        <span class="ico">◉</span>
+        <span>Hồ sơ &amp; Thông báo</span>
+    </NavLink>
+</nav>
+
+<div class="sidefoot">
+    Phiên bản SQL Server (SSMS)<br />
+    © Hệ thống quản lý đào tạo 52 tuần
+</div>
+
+@code {
+    [Parameter] public EventCallback OnNavigate { get; set; }
+
+    private Task NotifyNavigate()
+        => OnNavigate.HasDelegate ? OnNavigate.InvokeAsync() : Task.CompletedTask;
+}

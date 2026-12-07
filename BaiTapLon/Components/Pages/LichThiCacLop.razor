@@ -1,0 +1,337 @@
+@page "/exams"
+@attribute [Authorize]
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuXepLichTuDong DichVuXepLich
+
+<PageTitle>Lịch thi các lớp</PageTitle>
+
+<div class="pagehead">
+    <div>
+        <h1>
+            @(_vaiTroHienTai == UserRole.GiaoVien ? "Lịch coi thi Cá nhân" :
+              _vaiTroHienTai == UserRole.SinhVien ? "Lịch thi Kết thúc học phần của Lớp" :
+              "Quản lý & Xếp Lịch thi cho từng lớp")
+        </h1>
+        <p>
+            Danh mục tách biệt chuyên quản lý lịch thi kết thúc học phần cho từng lớp. Khi xuất biểu mẫu tổng kết tại Báo cáo tổng kết, lịch thi này sẽ được gộp cùng Thời khóa biểu chính khóa.
+        </p>
+    </div>
+    @if (_laCanBoQuanLy)
+    {
+        <div class="actions">
+            <button class="mbtn" @onclick="XepLichThiChoLopDangChonAsync" disabled="@(_maLopLoc is null)">▶ Xếp tự động cho lớp này</button>
+            <button class="mbtn dark" @onclick="XepLichThiToanTruongAsync">▶ Xếp tự động toàn trường</button>
+            <button class="mbtn primary" @onclick="MoHopThoaiThemLichThi">＋ Thêm lịch thi</button>
+        </div>
+    }
+</div>
+
+@if (!string.IsNullOrEmpty(_thongBaoTrangThai))
+{
+    <div class="notice @(_thaoTacThanhCong ? "good" : "bad") mb-3">@_thongBaoTrangThai</div>
+}
+
+<div class="mcard">
+    <div class="cardbody">
+        <div class="toolbar">
+            <div class="field" style="min-width:150px;">
+                <label>Năm học</label>
+                <select value="@_maNamHocDangChon" @onchange="KhiDoiNamHocAsync">
+                    @foreach (var namHoc in _danhSachNamHoc)
+                    {
+                        <option value="@namHoc.Id">@namHoc.AcademicYear</option>
+                    }
+                </select>
+            </div>
+            @if (_laCanBoQuanLy)
+            {
+                <div class="field" style="min-width:230px;">
+                    <label>Lớp học</label>
+                    <select @bind="_maLopLoc" @bind:after="TaiDanhSachLichThiAsync">
+                        <option value="">-- Tất cả các lớp --</option>
+                        @foreach (var lop in _danhSachLopHoc)
+                        {
+                            <option value="@lop.Id">@lop.Code - @lop.Name</option>
+                        }
+                    </select>
+                </div>
+            }
+            <div class="field" style="min-width:220px; flex:1;">
+                <label>Tìm nhanh môn học / phòng thi</label>
+                <input placeholder="Nhập tên môn, viết tắt, phòng thi..." @bind="_tuKhoaTimKiem" @bind:event="oninput" />
+            </div>
+            <span class="muted" style="font-size:12.5px; align-self:end;">Tổng cộng: <b>@DanhSachLichThiDaLoc.Count()</b> buổi thi</span>
+        </div>
+
+        <div class="tablewrap">
+            @if (!DanhSachLichThiDaLoc.Any())
+            {
+                <div class="notice warn">Chưa có buổi thi nào được xếp cho lựa chọn hiện tại.</div>
+            }
+            else
+            {
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Lớp</th>
+                            <th>VT</th>
+                            <th>Môn thi</th>
+                            <th>Tuần</th>
+                            <th>Thứ / Ca</th>
+                            <th>Tiết</th>
+                            <th>Phòng thi</th>
+                            @if (_vaiTroHienTai != UserRole.SinhVien)
+                            {
+                                <th>Giảng viên</th>
+                            }
+                            <th>Ghi chú</th>
+                            @if (_laCanBoQuanLy)
+                            {
+                                <th>Thao tác</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var buoiThi in DanhSachLichThiDaLoc)
+                        {
+                            <tr>
+                                <td><b>@buoiThi.ClassGroup?.Code</b></td>
+                                <td><span class="tag amber">@buoiThi.Subject?.ShortCode</span></td>
+                                <td>@buoiThi.Subject?.Name</td>
+                                <td><b>Tuần @buoiThi.WeekNumber</b></td>
+                                <td>@HienThiNhanTiengViet.LayTenThu(buoiThi.DayOfWeek) · @HienThiNhanTiengViet.LayNhanCaHoc(buoiThi.SessionBlock)</td>
+                                <td>T@(buoiThi.StartPeriod)–@(buoiThi.StartPeriod + buoiThi.PeriodCount - 1)</td>
+                                <td><b>@buoiThi.Room?.Code</b></td>
+                                @if (_vaiTroHienTai != UserRole.SinhVien)
+                                {
+                                    <td>@buoiThi.Teacher?.FullName</td>
+                                }
+                                <td class="muted">@buoiThi.Notes</td>
+                                @if (_laCanBoQuanLy)
+                                {
+                                    <td>
+                                        <button class="mbtn small" @onclick="() => MoHopThoaiSuaLichThi(buoiThi)">Sửa</button>
+                                        <button class="mbtn small danger" @onclick="() => XoaLichThiAsync(buoiThi.Id)">Xóa</button>
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+</div>
+
+@if (_laCanBoQuanLy)
+{
+    <div class="modalback @(_hienThiHopThoai ? "show" : "")" @onclick="() => _hienThiHopThoai = false">
+        <div class="mmodal" @onclick:stopPropagation="true">
+            <div class="modalhead">
+                <h3>@(_lichThiDangSua.Id == 0 ? "Thêm lịch thi mới" : "Điều chỉnh lịch thi")</h3>
+                <button type="button" class="mclose" @onclick="() => _hienThiHopThoai = false">×</button>
+            </div>
+            <div class="modalbody">
+                <div class="formgrid">
+                    <div class="field">
+                        <label>Lớp học *</label>
+                        <select @bind="_lichThiDangSua.ClassGroupId">
+                            @foreach (var lop in _danhSachLopHoc) { <option value="@lop.Id">@lop.Code - @lop.Name</option> }
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>Môn thi *</label>
+                        <select @bind="_lichThiDangSua.SubjectId">
+                            @foreach (var mon in _danhSachMonHoc) { <option value="@mon.Id">@mon.ShortCode - @mon.Name</option> }
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>Giảng viên coi/chấm thi *</label>
+                        <select @bind="_lichThiDangSua.TeacherId">
+                            @foreach (var gv in _danhSachGiaoVien) { <option value="@gv.Id">@gv.Code - @gv.FullName</option> }
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>Phòng thi *</label>
+                        <select @bind="_lichThiDangSua.RoomId">
+                            @foreach (var p in _danhSachPhongHoc) { <option value="@p.Id">@p.Code - @p.Name (@p.Capacity chỗ)</option> }
+                        </select>
+                    </div>
+                    <div class="field"><label>Tuần thi (1–52)</label><input type="number" min="1" max="52" @bind="_lichThiDangSua.WeekNumber" /></div>
+                    <div class="field">
+                        <label>Thứ</label>
+                        <select @bind="_lichThiDangSua.DayOfWeek">
+                            @for (int thu = 2; thu <= 7; thu++) { <option value="@thu">@HienThiNhanTiengViet.LayTenThu(thu)</option> }
+                        </select>
+                    </div>
+                    <div class="field"><label>Tiết bắt đầu (1–8)</label><input type="number" min="1" max="8" @bind="_lichThiDangSua.StartPeriod" /></div>
+                    <div class="field"><label>Số tiết (1–4)</label><input type="number" min="1" max="4" @bind="_lichThiDangSua.PeriodCount" /></div>
+                    <div class="field full"><label>Ghi chú</label><input @bind="_lichThiDangSua.Notes" placeholder="VD: Thi hết môn CSDL" /></div>
+                </div>
+            </div>
+            <div class="modalfoot">
+                <button type="button" class="mbtn" @onclick="() => _hienThiHopThoai = false">Hủy</button>
+                <button type="button" class="mbtn primary" @onclick="LuuLichThiAsync">Lưu lịch thi</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? TrangThaiXacThucTask { get; set; }
+
+    private UserRole _vaiTroHienTai = UserRole.SinhVien;
+    private bool _laCanBoQuanLy;
+    private int? _maGiaoVienBiKhoa;
+    private int? _maLopBiKhoa;
+
+    private int _maNamHocDangChon;
+    private int? _maLopLoc;
+    private string _tuKhoaTimKiem = string.Empty;
+    private string _thongBaoTrangThai = string.Empty;
+    private bool _thaoTacThanhCong;
+    private bool _hienThiHopThoai;
+
+    private List<AcademicTerm> _danhSachNamHoc = new();
+    private List<ClassGroup> _danhSachLopHoc = new();
+    private List<Subject> _danhSachMonHoc = new();
+    private List<Teacher> _danhSachGiaoVien = new();
+    private List<Room> _danhSachPhongHoc = new();
+    private List<ScheduleSlot> _danhSachLichThi = new();
+    private ScheduleSlot _lichThiDangSua = new() { WeekNumber = 16, DayOfWeek = 2, StartPeriod = 1, PeriodCount = 2, IsExam = true };
+
+    private IEnumerable<ScheduleSlot> DanhSachLichThiDaLoc => string.IsNullOrWhiteSpace(_tuKhoaTimKiem)
+        ? _danhSachLichThi
+        : _danhSachLichThi.Where(b => $"{b.ClassGroup?.Code} {b.Subject?.ShortCode} {b.Subject?.Name} {b.Room?.Code} {b.Notes}".Contains(_tuKhoaTimKiem.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (_, vaiTro, _, maGiaoVien, maLopHoc) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        _vaiTroHienTai = vaiTro;
+        _laCanBoQuanLy = vaiTro == UserRole.Admin;
+        _maGiaoVienBiKhoa = maGiaoVien;
+        _maLopBiKhoa = maLopHoc;
+
+        _danhSachNamHoc = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        if (_laCanBoQuanLy)
+        {
+            _danhSachLopHoc = await DichVuDanhMuc.LayDanhSachLopHocAsync();
+            _danhSachMonHoc = await DichVuDanhMuc.LayDanhSachMonHocAsync();
+            _danhSachGiaoVien = await DichVuDanhMuc.LayDanhSachGiaoVienAsync();
+            _danhSachPhongHoc = await DichVuDanhMuc.LayDanhSachPhongHocAsync();
+            _maLopLoc = _danhSachLopHoc.FirstOrDefault()?.Id;
+        }
+
+        var namHienHanh = _danhSachNamHoc.FirstOrDefault(n => n.IsCurrent) ?? _danhSachNamHoc.FirstOrDefault();
+        if (namHienHanh is not null)
+        {
+            _maNamHocDangChon = namHienHanh.Id;
+            await TaiDanhSachLichThiAsync();
+        }
+    }
+
+    private async Task KhiDoiNamHocAsync(ChangeEventArgs suKienDoi)
+    {
+        if (int.TryParse(suKienDoi.Value?.ToString(), out var maMoi))
+        {
+            _maNamHocDangChon = maMoi;
+            await TaiDanhSachLichThiAsync();
+        }
+    }
+
+    private async Task TaiDanhSachLichThiAsync()
+    {
+        if (_vaiTroHienTai == UserRole.GiaoVien)
+        {
+            _danhSachLichThi = _maGiaoVienBiKhoa.HasValue
+                ? await DichVuXepLich.LayLichThiAsync(_maNamHocDangChon, maGiaoVien: _maGiaoVienBiKhoa.Value)
+                : new();
+        }
+        else if (_vaiTroHienTai == UserRole.SinhVien)
+        {
+            _danhSachLichThi = _maLopBiKhoa.HasValue
+                ? await DichVuXepLich.LayLichThiAsync(_maNamHocDangChon, maLopHoc: _maLopBiKhoa.Value)
+                : new();
+        }
+        else
+        {
+            _danhSachLichThi = await DichVuXepLich.LayLichThiAsync(_maNamHocDangChon, maLopHoc: _maLopLoc);
+        }
+    }
+
+    private async Task XepLichThiChoLopDangChonAsync()
+    {
+        if (!_maLopLoc.HasValue) return;
+        var (maNguoiDung, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        var ketQua = await DichVuXepLich.XepLichThiTuDongChoLopAsync(_maNamHocDangChon, _maLopLoc.Value, maNguoiDung);
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        await TaiDanhSachLichThiAsync();
+    }
+
+    private async Task XepLichThiToanTruongAsync()
+    {
+        var (maNguoiDung, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        var ketQua = await DichVuXepLich.XepLichThiTuDongChoLopAsync(_maNamHocDangChon, maLopHoc: null, maNguoiDung);
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        await TaiDanhSachLichThiAsync();
+    }
+
+    private void MoHopThoaiThemLichThi()
+    {
+        _lichThiDangSua = new ScheduleSlot
+        {
+            ClassGroupId = _maLopLoc ?? (_danhSachLopHoc.FirstOrDefault()?.Id ?? 0),
+            SubjectId = _danhSachMonHoc.FirstOrDefault()?.Id ?? 0,
+            TeacherId = _danhSachGiaoVien.FirstOrDefault()?.Id ?? 0,
+            RoomId = _danhSachPhongHoc.FirstOrDefault()?.Id ?? 0,
+            WeekNumber = 16,
+            DayOfWeek = 2,
+            StartPeriod = 1,
+            PeriodCount = 2,
+            IsExam = true
+        };
+        _hienThiHopThoai = true;
+    }
+
+    private void MoHopThoaiSuaLichThi(ScheduleSlot buoiThi)
+    {
+        _lichThiDangSua = new ScheduleSlot
+        {
+            Id = buoiThi.Id,
+            ClassGroupId = buoiThi.ClassGroupId,
+            SubjectId = buoiThi.SubjectId,
+            TeacherId = buoiThi.TeacherId,
+            RoomId = buoiThi.RoomId,
+            WeekNumber = buoiThi.WeekNumber,
+            DayOfWeek = buoiThi.DayOfWeek,
+            StartPeriod = buoiThi.StartPeriod,
+            PeriodCount = buoiThi.PeriodCount,
+            IsExam = true,
+            Notes = buoiThi.Notes
+        };
+        _hienThiHopThoai = true;
+    }
+
+    private async Task LuuLichThiAsync()
+    {
+        var (maNguoiDung, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        var ketQua = await DichVuXepLich.LuuLichThiThuCongAsync(_maNamHocDangChon, _lichThiDangSua, maNguoiDung);
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        if (ketQua.ThanhCong)
+        {
+            _hienThiHopThoai = false;
+            await TaiDanhSachLichThiAsync();
+        }
+    }
+
+    private async Task XoaLichThiAsync(int maBuoiThi)
+    {
+        var ketQua = await DichVuXepLich.XoaLichThiAsync(maBuoiThi);
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        await TaiDanhSachLichThiAsync();
+    }
+}

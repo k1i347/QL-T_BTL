@@ -1,0 +1,198 @@
+@page "/reports"
+@attribute [Authorize(Roles = "Admin")]
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuTraCuuVaBaoCao DichVuBaoCao
+
+<PageTitle>Báo cáo tổng kết &amp; Xuất PDF</PageTitle>
+
+<div class="pagehead">
+    <div>
+        <h1>Báo cáo tổng kết &amp; Xuất Thời khóa biểu PDF chuẩn</h1>
+        <p>Kết hợp Thời khóa biểu chính khóa 52 tuần cùng kết quả Lịch thi của từng lớp để tải về tệp PDF chuẩn có Logo Học viện ở góc trên bên trái.</p>
+    </div>
+    <div class="actions">
+        <div class="field" style="min-width:190px;">
+            <select value="@_maNamHocDangChon" @onchange="KhiDoiNamHocAsync">
+                @foreach (var namHoc in _danhSachNamHoc)
+                {
+                    <option value="@namHoc.Id">@namHoc.AcademicYear - @namHoc.Name</option>
+                }
+            </select>
+        </div>
+        <a class="mbtn success" href="@($"/api/export/report?termId={_maNamHocDangChon}&type={LoaiBaoCaoHienTai}")" target="_blank">
+            ⇩ Xuất CSV Thống kê
+        </a>
+    </div>
+</div>
+
+<div class="grid stats">
+    <div class="mcard stat"><div><div class="label">Lịch lớp đã xếp</div><strong>@_bangThongKeLop.Sum(x => x.SoTietChinhKhoa) t</strong></div><div class="staticon">▦</div></div>
+    <div class="mcard stat"><div><div class="label">Buổi thi đã xếp</div><strong>@_bangThongKeLop.Sum(x => x.SoBuoiThi)</strong></div><div class="staticon">✎</div></div>
+    <div class="mcard stat"><div><div class="label">Lịch học bù</div><strong>@_bangThongKeHocBu.Count</strong></div><div class="staticon">✦</div></div>
+    <div class="mcard stat"><div><div class="label">Phòng đang quản lý</div><strong>@_bangThongKePhong.Count</strong></div><div class="staticon">▧</div></div>
+</div>
+
+<div class="mtabs">
+    <button class="@(_theDangMo == 1 ? "active" : "")" @onclick="() => _theDangMo = 1">Lịch học + Lịch thi các lớp &amp; Xuất PDF</button>
+    <button class="@(_theDangMo == 2 ? "active" : "")" @onclick="() => _theDangMo = 2">Tải giảng dạy giáo viên &amp; Xuất PDF</button>
+    <button class="@(_theDangMo == 3 ? "active" : "")" @onclick="() => _theDangMo = 3">Sử dụng phòng học</button>
+    <button class="@(_theDangMo == 4 ? "active" : "")" @onclick="() => _theDangMo = 4">Lịch học bù</button>
+    <button class="@(_theDangMo == 5 ? "active" : "")" @onclick="() => _theDangMo = 5">Xung đột &amp; Điều chỉnh</button>
+</div>
+
+<div class="mcard">
+    <div class="cardbody tablewrap">
+        @if (_theDangMo == 1)
+        {
+            <table class="data">
+                <thead><tr><th>Mã lớp</th><th>Tên lớp</th><th>Tổng tiết KH/năm</th><th>Chính khóa đã xếp</th><th>Số buổi thi</th><th>Hoãn do sự kiện</th><th>Học bù</th><th>Xuất TKB tổng hợp (PDF chuẩn)</th></tr></thead>
+                <tbody>
+                    @foreach (var dong in _bangThongKeLop)
+                    {
+                        var doiTuongLop = _danhSachLopHoc.FirstOrDefault(l => l.Code == dong.MaLop);
+                        <tr>
+                            <td><b>@dong.MaLop</b></td><td>@dong.TenLop</td><td>@dong.TongTietKeHoach</td>
+                            <td><span class="tag blue">@dong.SoTietChinhKhoa</span></td>
+                            <td><span class="tag amber">@dong.SoBuoiThi buổi</span></td>
+                            <td><span class="tag red">@dong.SoTietBiHoan</span></td>
+                            <td><span class="tag green">@dong.SoTietHocBu</span></td>
+                            <td>
+                                @if (doiTuongLop is not null)
+                                {
+                                    <a class="mbtn small primary" href="@($"/api/export/timetable?termId={_maNamHocDangChon}&classId={doiTuongLop.Id}&format=pdf&includeExams=true")" target="_blank">⇩ Tải PDF Tổng hợp</a>
+                                    <a class="mbtn small" href="@($"/api/export/timetable?termId={_maNamHocDangChon}&classId={doiTuongLop.Id}&format=html&includeExams=true")" target="_blank">🖨 Xem trước</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else if (_theDangMo == 2)
+        {
+            <table class="data">
+                <thead><tr><th>Mã GV</th><th>Giáo viên</th><th>Đơn vị</th><th>Chính khóa</th><th>Học bù</th><th>Tổng tiết năm</th><th>Quy mô</th><th>Xuất lịch dạy (PDF)</th></tr></thead>
+                <tbody>
+                    @foreach (var dong in _bangThongKeGiaoVien)
+                    {
+                        var doiTuongGv = _danhSachGiaoVien.FirstOrDefault(gv => gv.Code == dong.MaGiaoVien);
+                        <tr>
+                            <td><b>@dong.MaGiaoVien</b></td><td>@dong.HoTen</td><td>@dong.TenKhoa</td>
+                            <td>@dong.SoTietChinhKhoa</td><td>@dong.SoTietHocBu</td><td><b>@dong.TongTietHieuLuc</b></td>
+                            <td class="muted">@dong.TomTatQuyMo</td>
+                            <td>
+                                @if (doiTuongGv is not null)
+                                {
+                                    <a class="mbtn small primary" href="@($"/api/export/timetable?termId={_maNamHocDangChon}&teacherId={doiTuongGv.Id}&format=pdf&includeExams=true")" target="_blank">⇩ Tải PDF</a>
+                                    <a class="mbtn small" href="@($"/api/export/timetable?termId={_maNamHocDangChon}&teacherId={doiTuongGv.Id}&format=html&includeExams=true")" target="_blank">🖨 Xem trước</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else if (_theDangMo == 3)
+        {
+            <div style="display:grid; gap:14px;">
+                @foreach (var dong in _bangThongKePhong)
+                {
+                    <div>
+                        <div class="d-flex justify-content-between mb-1">
+                            <span><b>@dong.MaPhong</b> — @dong.TenPhong (@dong.LoaiPhong · @dong.SucChua chỗ)</span>
+                            <b>@dong.SoTietSuDung / @dong.KhungTietNam tiết (@dong.TyLeSuDungPhanTram%)</b>
+                        </div>
+                        <div class="mprogress"><span style="width:@Math.Min(100, dong.TyLeSuDungPhanTram)%"></span></div>
+                    </div>
+                }
+            </div>
+        }
+        else if (_theDangMo == 4)
+        {
+            <table class="data">
+                <thead><tr><th>Sự kiện</th><th>Lớp</th><th>Môn học</th><th>Giáo viên</th><th>Tiết gốc</th><th>Lịch học bù</th><th>Phòng</th><th>Thứ Bảy</th><th>Trạng thái</th></tr></thead>
+                <tbody>
+                    @foreach (var dong in _bangThongKeHocBu)
+                    {
+                        <tr>
+                            <td><b>@dong.TenSuKien</b></td><td>@dong.MaLop</td><td>@dong.TenMonHoc</td><td>@dong.TenGiaoVien</td>
+                            <td>@dong.LichGoc</td><td style="color:var(--green); font-weight:700;">@dong.LichHocBu</td>
+                            <td>@dong.MaPhong</td><td>@(dong.LaThuBay ? "Có" : "Không")</td><td><span class="tag blue">@dong.TrangThai</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else if (_theDangMo == 5)
+        {
+            <table class="data">
+                <thead><tr><th>Thời gian</th><th>Hành động</th><th>Lý do</th><th>Người thực hiện</th><th>Người duyệt</th><th>Chi tiết cũ → mới</th></tr></thead>
+                <tbody>
+                    @foreach (var dong in _bangThongKeDieuChinh)
+                    {
+                        <tr>
+                            <td>@dong.ThoiGian.ToString("dd/MM/yyyy HH:mm")</td>
+                            <td><span class="tag">@dong.HanhDong</span></td>
+                            <td>@dong.LyDo</td><td>@dong.NguoiThucHien</td><td>@dong.NguoiPheDuyet</td>
+                            <td style="white-space:normal; min-width:240px;"><code>@dong.GiaTriCu</code> → <code>@dong.GiaTriMoi</code></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
+
+@code {
+    private int _theDangMo = 1;
+    private int _maNamHocDangChon;
+    private List<AcademicTerm> _danhSachNamHoc = new();
+    private List<ClassGroup> _danhSachLopHoc = new();
+    private List<Teacher> _danhSachGiaoVien = new();
+
+    private List<DongThongKeLop> _bangThongKeLop = new();
+    private List<DongThongKeGiaoVien> _bangThongKeGiaoVien = new();
+    private List<DongThongKePhongHoc> _bangThongKePhong = new();
+    private List<DongBaoCaoHocBu> _bangThongKeHocBu = new();
+    private List<DongBaoCaoDieuChinh> _bangThongKeDieuChinh = new();
+
+    private string LoaiBaoCaoHienTai => _theDangMo switch
+    {
+        1 => "classes",
+        2 => "teachers",
+        3 => "rooms",
+        4 => "makeup",
+        _ => "adjustments"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        _danhSachNamHoc = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        _danhSachLopHoc = await DichVuDanhMuc.LayDanhSachLopHocAsync();
+        _danhSachGiaoVien = await DichVuDanhMuc.LayDanhSachGiaoVienAsync();
+        var namHienHanh = _danhSachNamHoc.FirstOrDefault(n => n.IsCurrent) ?? _danhSachNamHoc.FirstOrDefault();
+        if (namHienHanh is not null)
+        {
+            _maNamHocDangChon = namHienHanh.Id;
+            await TaiDuLieuBaoCaoAsync();
+        }
+    }
+
+    private async Task KhiDoiNamHocAsync(ChangeEventArgs suKienDoi)
+    {
+        if (int.TryParse(suKienDoi.Value?.ToString(), out var maMoi))
+        {
+            _maNamHocDangChon = maMoi;
+            await TaiDuLieuBaoCaoAsync();
+        }
+    }
+
+    private async Task TaiDuLieuBaoCaoAsync()
+    {
+        _bangThongKeLop = await DichVuBaoCao.LayThongKeTienDoLopAsync(_maNamHocDangChon);
+        _bangThongKeGiaoVien = await DichVuBaoCao.LayThongKeTaiGiaoVienAsync(_maNamHocDangChon);
+        _bangThongKePhong = await DichVuBaoCao.LayThongKeSuDungPhongAsync(_maNamHocDangChon);
+        _bangThongKeHocBu = await DichVuBaoCao.LayThongKeHocBuAsync(_maNamHocDangChon);
+        _bangThongKeDieuChinh = await DichVuBaoCao.LayThongKeDieuChinhAsync(_maNamHocDangChon);
+    }
+}

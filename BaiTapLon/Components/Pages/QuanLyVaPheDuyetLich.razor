@@ -1,0 +1,512 @@
+@page "/timetable-manage"
+@attribute [Authorize(Roles = "Admin")]
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuQuyTrinhThoiKhoaBieu DichVuQuyTrinh
+@inject DichVuTraCuuVaBaoCao DichVuTraCuu
+
+<PageTitle>Sửa lịch, Phê duyệt & Lưu vết</PageTitle>
+
+<div class="pagehead">
+    <div>
+        <h1>Chỉnh sửa thủ công, phê duyệt &amp; lưu vết</h1>
+        <p>Click vào ô trên biểu mẫu 52 tuần để điều chỉnh Tuần/Thứ/Ca/Phòng với kiểm tra xung đột tức thì, phê duyệt công bố &amp; sao lưu SQL Server.</p>
+    </div>
+    <div class="actions">
+        <div class="field" style="min-width:210px;">
+            <select value="@_maNamHocDangChon" @onchange="KhiDoiNamHoc">
+                @foreach (var namHoc in _danhSachNamHoc) { <option value="@namHoc.Id">@namHoc.AcademicYear - @namHoc.Name</option> }
+            </select>
+        </div>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_thongBaoTrangThai))
+{
+    <div class="notice @(_thaoTacThanhCong ? "good" : "bad") mb-3">@_thongBaoTrangThai</div>
+}
+
+<div class="mtabs">
+    <button class="@(_tabDangChon == 1 ? "active" : "")" @onclick="() => _tabDangChon = 1">Biểu mẫu 52 tuần &amp; Sửa thủ công</button>
+    <button class="@(_tabDangChon == 2 ? "active" : "")" @onclick="() => _tabDangChon = 2">Nhật ký Lưu vết (@_nhatKyLuuVet.Count)</button>
+    <button class="@(_tabDangChon == 3 ? "active" : "")" @onclick="() => _tabDangChon = 3">Sao lưu &amp; Phục hồi SQL Server</button>
+</div>
+
+@if (_tabDangChon == 1)
+{
+    <div class="mcard mb-3">
+        <div class="cardbody">
+            <div class="toolbar">
+                <div class="field" style="min-width:280px; flex:1;">
+                    <label>Phiên bản thời khóa biểu</label>
+                    <select value="@_maPhienBanDangChon" @onchange="KhiDoiPhienBan">
+                        @foreach (var phienBan in _danhSachPhienBan)
+                        {
+                            <option value="@phienBan.Id">@phienBan.Name [@phienBan.Status.ToLabel()] (@phienBan.Slots.Count buổi)</option>
+                        }
+                    </select>
+                </div>
+                <div class="field" style="min-width:220px;">
+                    <label>Lớp hiển thị</label>
+                    <select value="@_maLopDangXem" @onchange="KhiDoiLopXem">
+                        @foreach (var lop in _danhSachLop) { <option value="@lop.Id">@lop.Code - @lop.Name</option> }
+                    </select>
+                </div>
+                <div class="actions" style="align-self:end;">
+                    @if (_phienBanHienTai is not null)
+                    {
+                        <span class="tag @(_phienBanHienTai.Status == TimetableStatus.Published ? "green" : (_phienBanHienTai.Status == TimetableStatus.Rejected ? "red" : "amber"))">
+                            @_phienBanHienTai.Status.ToLabel()
+                        </span>
+                        @if (!string.IsNullOrWhiteSpace(_phienBanHienTai.DigitalSignaturePath))
+                        {
+                            <span class="tag green" title="Mã xác thực SHA-256: @_phienBanHienTai.SignatureHash">✓ Đã ký số (@_phienBanHienTai.SignedByName)</span>
+                        }
+                        <button class="mbtn small" @onclick="KiemTraXungDotPhienBan">Kiểm tra xung đột</button>
+                        @if (_phienBanHienTai.Status == TimetableStatus.Draft || _phienBanHienTai.Status == TimetableStatus.Rejected)
+                        {
+                            <button class="mbtn small amber" @onclick="TrinhPheDuyet">Trình duyệt</button>
+                        }
+                        @if (_phienBanHienTai.Status != TimetableStatus.Published)
+                        {
+                            <button class="mbtn small success" @onclick="MoHopThoaiKySoCongBoAsync">✎ Ký số &amp; Công bố</button>
+                        }
+                        else
+                        {
+                            <button class="mbtn small primary" @onclick="MoHopThoaiKySoCongBoAsync">✎ Ký số / Đổi chữ ký (.png)</button>
+                        }
+                        @if (_phienBanHienTai.Status == TimetableStatus.PendingApproval)
+                        {
+                            <button class="mbtn small danger" @onclick="TuChoiPhienBan">Từ chối</button>
+                        }
+                    }
+                </div>
+            </div>
+
+            @if (_baoCaoXungDotPhienBan is not null)
+            {
+                @if (!_baoCaoXungDotPhienBan.CoXungDotCung)
+                {
+                    <div class="notice good">✔ Không có xung đột ràng buộc cứng. Tiết trống: @_baoCaoXungDotPhienBan.SoTietTrong | Điểm phạt mềm: @_baoCaoXungDotPhienBan.DiemPhatRangBuocMem.</div>
+                }
+                else
+                {
+                    <div class="notice bad">
+                        <b>Phát hiện @_baoCaoXungDotPhienBan.DanhSachXungDotCung.Count xung đột ràng buộc cứng:</b>
+                        <ul class="mb-0 mt-1">@foreach (var loi in _baoCaoXungDotPhienBan.DanhSachXungDotCung.Take(10)) { <li>[@loi.MaQuyTac] @loi.MoTaChiTiet</li> }</ul>
+                    </div>
+                }
+            }
+        </div>
+    </div>
+
+    <BangThoiKhoaBieu52Tuan DuLieu="_duLieuBieuMauNam" HienThiPhongTrongCheDoLop="true" KhiChonBuoiHoc="ChonBuoiDeSua" />
+
+    <!-- Hộp thoại Ký số điện tử bằng hình ảnh PNG khi công bố TKB -->
+    <div class="modalback @(_hienThiHopThoaiKySo ? "show" : "")" @onclick="() => _hienThiHopThoaiKySo = false">
+        <div class="mmodal" @onclick:stopPropagation="true">
+            <div class="modalhead">
+                <h3>@(_phienBanHienTai?.Status == TimetableStatus.Published ? "Cập nhật Chữ ký số điện tử (.png)" : "Ký số & Công bố Thời khóa biểu")</h3>
+                <button type="button" class="mclose" @onclick="() => _hienThiHopThoaiKySo = false">×</button>
+            </div>
+            <div class="modalbody">
+                @if (!string.IsNullOrEmpty(_loiHopThoaiKySo))
+                {
+                    <div class="notice bad mb-3">@_loiHopThoaiKySo</div>
+                }
+                <div class="notice mb-3">
+                    Phiên bản: <b>@_phienBanHienTai?.Name</b><br />
+                    Chọn tệp ảnh chữ ký định dạng <b>.PNG</b> (nền trong suốt hoặc nền trắng, tối đa 2 MB). Hệ thống sẽ sinh mã xác thực SHA-256 và đóng dấu lên biểu mẫu 52 tuần lẫn tệp PDF xuất ra.
+                </div>
+                <div class="formgrid">
+                    <div class="field"><label>Họ và tên người ký *</label><input @bind="_hoTenNguoiKy" placeholder="VD: Thượng tá Nguyễn Văn A" /></div>
+                    <div class="field"><label>Chức danh ký *</label><input @bind="_chucDanhNguoiKy" placeholder="TL. GIÁM ĐỐC / TRƯỞNG PHÒNG QLĐT" /></div>
+                    <div class="field full">
+                        <label>Chọn mẫu chữ ký hình ảnh (.png) *</label>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <InputFile OnChange="KhiChonTepChuKyPngAsync" accept=".png,image/png" class="form-control form-control-sm" style="max-width:340px;" />
+                            <button type="button" class="mbtn small" @onclick="NapMauChuKyCoSanAsync">Dùng mẫu chữ ký điện tử (.png)</button>
+                        </div>
+                    </div>
+                </div>
+
+                @if (!string.IsNullOrEmpty(_anhXemTruocBase64))
+                {
+                    <div class="mt-3 p-3 text-center" style="border:1px dashed #69a5df; border-radius:10px; background:#f8fafc;">
+                        <div class="muted mb-2" style="font-size:12px;">Xem trước dấu chữ ký số sẽ hiển thị trên Thời khóa biểu &amp; PDF:</div>
+                        <div style="font-weight:700; font-size:12px;">@_chucDanhNguoiKy</div>
+                        <img src="@_anhXemTruocBase64" alt="Xem trước chữ ký PNG" style="height:64px; max-width:240px; object-fit:contain; margin:6px auto; display:block;" />
+                        <div style="font-weight:700; font-size:13px; color:#152d49;">@_hoTenNguoiKy</div>
+                    </div>
+                }
+            </div>
+            <div class="modalfoot">
+                <button type="button" class="mbtn" @onclick="() => _hienThiHopThoaiKySo = false">Hủy</button>
+                <button type="button" class="mbtn success" @onclick="XacNhanKySoVaCongBoAsync" disabled="@(_duLieuAnhChuKyPng is null)">
+                    ✓ @(_phienBanHienTai?.Status == TimetableStatus.Published ? "Lưu Chữ ký số" : "Xác nhận Ký số & Công bố")
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hộp thoại chỉnh sửa tiết học -->
+    <div class="modalback @(_buoiDangChonSua is not null ? "show" : "")" @onclick="() => _buoiDangChonSua = null">
+        <div class="mmodal" @onclick:stopPropagation="true">
+            <div class="modalhead">
+                <h3>Điều chỉnh buổi học #@_buoiDangChonSua?.Id</h3>
+                <button type="button" class="mclose" @onclick="() => _buoiDangChonSua = null">×</button>
+            </div>
+            <div class="modalbody">
+                @if (_buoiDangChonSua is not null)
+                {
+                    <div class="notice mb-3">
+                        <b>Lớp:</b> @_buoiDangChonSua.ClassGroup?.Code · <b>Môn:</b> @_buoiDangChonSua.Subject?.ShortCode - @_buoiDangChonSua.Subject?.Name · <b>GV:</b> @_buoiDangChonSua.Teacher?.FullName<br />
+                        <b>Hiện tại:</b> Tuần @_buoiDangChonSua.WeekNumber, @HienThiNhanTiengViet.LayTenThu(_buoiDangChonSua.DayOfWeek), Ca @HienThiNhanTiengViet.LayNhanCaHoc(_buoiDangChonSua.SessionBlock) (T@(_buoiDangChonSua.StartPeriod)–@(_buoiDangChonSua.StartPeriod + _buoiDangChonSua.PeriodCount - 1)), Phòng @_buoiDangChonSua.Room?.Code
+                    </div>
+                    <div class="formgrid">
+                        <div class="field"><label>Tuần mới (1–52)</label><input type="number" min="1" max="52" @bind="_tuanMoi" @bind:after="ChayKiemTraThuSua" /></div>
+                        <div class="field"><label>Thứ mới</label><select @bind="_thuMoi" @bind:after="ChayKiemTraThuSua">@for (int thu = 2; thu <= 7; thu++) { <option value="@thu">@HienThiNhanTiengViet.LayTenThu(thu)</option> }</select></div>
+                        <div class="field"><label>Tiết bắt đầu mới (1–8)</label><input type="number" min="1" max="8" @bind="_tietBatDauMoi" @bind:after="ChayKiemTraThuSua" /></div>
+                        <div class="field"><label>Phòng học mới</label><select @bind="_maPhongMoi" @bind:after="ChayKiemTraThuSua">@foreach (var phong in _danhSachPhong) { <option value="@phong.Id">@phong.Code - @phong.RoomType.ToLabel() (@phong.Capacity chỗ)</option> }</select></div>
+                        <div class="field full"><label>Lý do điều chỉnh (Bắt buộc nếu đã công bố)</label><textarea rows="2" @bind="_lyDoDieuChinh"></textarea></div>
+                    </div>
+
+                    @if (_baoCaoThuSua is not null)
+                    {
+                        <div class="mt-3">
+                            @if (_baoCaoThuSua.CoXungDotCung)
+                            {
+                                <div class="notice bad">
+                                    <b>Cảnh báo xung đột:</b>
+                                    <ul class="mb-0 mt-1">@foreach (var vanDe in _baoCaoThuSua.DanhSachXungDotCung) { <li>[@vanDe.MaQuyTac] @vanDe.MoTaChiTiet</li> }</ul>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="notice good">✔ Vị trí mới hợp lệ, không có xung đột.</div>
+                            }
+                        </div>
+                    }
+                }
+            </div>
+            <div class="modalfoot">
+                <button type="button" class="mbtn" @onclick="() => _buoiDangChonSua = null">Hủy</button>
+                <button type="button" class="mbtn primary" @onclick="LuuThayDoiBuoiHoc" disabled="@(_baoCaoThuSua?.CoXungDotCung == true)">Lưu thay đổi &amp; Ghi vết</button>
+            </div>
+        </div>
+    </div>
+}
+else if (_tabDangChon == 2)
+{
+    <div class="mcard">
+        <div class="cardbody tablewrap">
+            <table class="data">
+                <thead><tr><th>Thời gian</th><th>Hành động</th><th>Lý do</th><th>Người thực hiện</th><th>Người duyệt</th><th>Giá trị cũ → mới</th></tr></thead>
+                <tbody>
+                    @foreach (var log in _nhatKyLuuVet)
+                    {
+                        <tr>
+                            <td>@log.Timestamp.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")</td>
+                            <td><span class="tag blue">@log.ActionType</span></td>
+                            <td>@log.Reason</td>
+                            <td><b>@log.PerformedByName</b></td>
+                            <td>@(log.ApprovedByName ?? "—")</td>
+                            <td style="white-space:normal; min-width:260px;">
+                                <div class="text-danger" style="font-size:12px;">Cũ: <code>@log.OldValueJson</code></div>
+                                <div class="text-success" style="font-size:12px;">Mới: <code>@log.NewValueJson</code></div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+else if (_tabDangChon == 3)
+{
+    <div class="mcard">
+        <div class="cardhead">
+            <h3>Sao lưu &amp; Phục hồi Cơ sở dữ liệu SQL Server (.bak)</h3>
+            <button class="mbtn primary" @onclick="TaoBanSaoLuuMoi">＋ Tạo bản sao lưu SQL Server ngay</button>
+        </div>
+        <div class="cardbody tablewrap">
+            <table class="data">
+                <thead><tr><th>Tên tệp sao lưu (.bak)</th><th>Kích thước</th><th>Thời gian tạo</th><th>Thao tác</th></tr></thead>
+                <tbody>
+                    @foreach (var banSaoLuu in _danhSachBanSaoLuu)
+                    {
+                        <tr>
+                            <td><b>@banSaoLuu.TenTep</b></td>
+                            <td>@((banSaoLuu.KichThuocByte / 1024.0).ToString("N1")) KB</td>
+                            <td>@banSaoLuu.ThoiGianTao.ToString("dd/MM/yyyy HH:mm:ss")</td>
+                            <td><button class="mbtn small amber" @onclick="() => PhucHoiBanSaoLuu(banSaoLuu.TenTep)">Phục hồi bản này</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? TrangThaiXacThucTask { get; set; }
+
+    private int _tabDangChon = 1;
+    private int _maNamHocDangChon;
+    private int _maPhienBanDangChon;
+    private int _maLopDangXem;
+    private string _thongBaoTrangThai = string.Empty;
+    private bool _thaoTacThanhCong;
+
+    private List<AcademicTerm> _danhSachNamHoc = new();
+    private List<ClassGroup> _danhSachLop = new();
+    private List<Room> _danhSachPhong = new();
+    private List<TimetableVersion> _danhSachPhienBan = new();
+    private TimetableVersion? _phienBanHienTai;
+    private DuLieuThoiKhoaBieuNam? _duLieuBieuMauNam;
+    private BaoCaoXungDot? _baoCaoXungDotPhienBan;
+    private List<ScheduleAuditLog> _nhatKyLuuVet = new();
+    private List<(string TenTep, long KichThuocByte, DateTime ThoiGianTao)> _danhSachBanSaoLuu = new();
+
+    private ScheduleSlot? _buoiDangChonSua;
+    private int _tuanMoi;
+    private int _thuMoi;
+    private int _tietBatDauMoi;
+    private int _maPhongMoi;
+    private string _lyDoDieuChinh = string.Empty;
+    private BaoCaoXungDot? _baoCaoThuSua;
+
+    private bool _hienThiHopThoaiKySo;
+    private string _hoTenNguoiKy = string.Empty;
+    private string _chucDanhNguoiKy = "TL. GIÁM ĐỐC / TRƯỞNG PHÒNG QLĐT";
+    private byte[]? _duLieuAnhChuKyPng;
+    private string? _anhXemTruocBase64;
+    private string _loiHopThoaiKySo = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _danhSachNamHoc = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        _danhSachLop = await DichVuDanhMuc.LayDanhSachLopHocAsync();
+        _danhSachPhong = await DichVuDanhMuc.LayDanhSachPhongHocAsync();
+        _maLopDangXem = _danhSachLop.FirstOrDefault()?.Id ?? 0;
+
+        var namHienHanh = _danhSachNamHoc.FirstOrDefault(n => n.IsCurrent) ?? _danhSachNamHoc.FirstOrDefault();
+        if (namHienHanh is not null)
+        {
+            _maNamHocDangChon = namHienHanh.Id;
+            await TaiDuLieuNamHocAsync();
+        }
+        _danhSachBanSaoLuu = DichVuQuyTrinh.LayDanhSachBanSaoLuu();
+    }
+
+    private async Task KhiDoiNamHoc(ChangeEventArgs suKienThayDoi)
+    {
+        if (int.TryParse(suKienThayDoi.Value?.ToString(), out var maNam))
+        {
+            _maNamHocDangChon = maNam;
+            await TaiDuLieuNamHocAsync();
+        }
+    }
+
+    private async Task TaiDuLieuNamHocAsync()
+    {
+        _danhSachPhienBan = await DichVuQuyTrinh.LayDanhSachPhienBanAsync(_maNamHocDangChon);
+        _nhatKyLuuVet = await DichVuQuyTrinh.LayNhatKyLuuVetAsync(_maNamHocDangChon);
+        _maPhienBanDangChon = _danhSachPhienBan.FirstOrDefault()?.Id ?? 0;
+        await TaiPhienBanDangChonAsync();
+    }
+
+    private async Task KhiDoiPhienBan(ChangeEventArgs suKienThayDoi)
+    {
+        if (int.TryParse(suKienThayDoi.Value?.ToString(), out var maPhienBan))
+        {
+            _maPhienBanDangChon = maPhienBan;
+            await TaiPhienBanDangChonAsync();
+        }
+    }
+
+    private async Task KhiDoiLopXem(ChangeEventArgs suKienThayDoi)
+    {
+        if (int.TryParse(suKienThayDoi.Value?.ToString(), out var maLop))
+        {
+            _maLopDangXem = maLop;
+            await TaiBieuMauNamAsync();
+        }
+    }
+
+    private async Task TaiPhienBanDangChonAsync()
+    {
+        _buoiDangChonSua = null;
+        _baoCaoXungDotPhienBan = null;
+        _phienBanHienTai = _danhSachPhienBan.FirstOrDefault(pb => pb.Id == _maPhienBanDangChon);
+        await TaiBieuMauNamAsync();
+    }
+
+    private async Task TaiBieuMauNamAsync()
+    {
+        if (_maPhienBanDangChon <= 0 || _maLopDangXem <= 0) { _duLieuBieuMauNam = null; return; }
+        _duLieuBieuMauNam = await DichVuTraCuu.LayDuLieuThoiKhoaBieuNamAsync(
+            _maNamHocDangChon, maLopHoc: _maLopDangXem, maPhienBanCuThe: _maPhienBanDangChon, baoGomLichThi: false);
+    }
+
+    private async Task ChonBuoiDeSua(ScheduleSlot buoiHoc)
+    {
+        _buoiDangChonSua = buoiHoc;
+        _tuanMoi = buoiHoc.WeekNumber;
+        _thuMoi = buoiHoc.DayOfWeek;
+        _tietBatDauMoi = buoiHoc.StartPeriod;
+        _maPhongMoi = buoiHoc.RoomId;
+        _lyDoDieuChinh = string.Empty;
+        await ChayKiemTraThuSua();
+    }
+
+    private async Task ChayKiemTraThuSua()
+    {
+        if (_buoiDangChonSua is null) return;
+        _baoCaoThuSua = await DichVuQuyTrinh.XemTruocSuaThuCongAsync(_buoiDangChonSua.Id, _tuanMoi, _thuMoi, _tietBatDauMoi, _maPhongMoi);
+    }
+
+    private async Task LuuThayDoiBuoiHoc()
+    {
+        if (_buoiDangChonSua is null) return;
+        var (maNguoiDung, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        var ketQua = await DichVuQuyTrinh.LuuSuaThuCongAsync(_buoiDangChonSua.Id, _tuanMoi, _thuMoi, _tietBatDauMoi, _maPhongMoi, _lyDoDieuChinh, maNguoiDung);
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        if (ketQua.ThanhCong)
+        {
+            _buoiDangChonSua = null;
+            await TaiDuLieuNamHocAsync();
+        }
+    }
+
+    private async Task KiemTraXungDotPhienBan()
+    {
+        if (_phienBanHienTai is null) return;
+        _baoCaoXungDotPhienBan = await DichVuQuyTrinh.KiemTraPhienBanAsync(_phienBanHienTai.Id);
+    }
+
+    private async Task TrinhPheDuyet()
+    {
+        if (_phienBanHienTai is null) return;
+        var (maNguoiDung, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        var ketQua = await DichVuQuyTrinh.TrinhPheDuyetAsync(_phienBanHienTai.Id, maNguoiDung);
+        _thaoTacThanhCong = ketQua.ThanhCong; _thongBaoTrangThai = ketQua.ThongBao;
+        await TaiDuLieuNamHocAsync();
+    }
+
+    private async Task MoHopThoaiKySoCongBoAsync()
+    {
+        if (_phienBanHienTai is null) return;
+        var (_, _, hoTen, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        _hoTenNguoiKy = _phienBanHienTai.SignedByName ?? hoTen;
+        _chucDanhNguoiKy = _phienBanHienTai.SignedByTitle ?? "TL. GIÁM ĐỐC / TRƯỞNG PHÒNG QLĐT";
+        _loiHopThoaiKySo = string.Empty;
+        _duLieuAnhChuKyPng = null;
+        _anhXemTruocBase64 = null;
+
+        if (!string.IsNullOrWhiteSpace(_phienBanHienTai.DigitalSignaturePath))
+        {
+            var duongDanTuongDoi = _phienBanHienTai.DigitalSignaturePath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+            var tepHienTai = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", duongDanTuongDoi);
+            if (File.Exists(tepHienTai))
+            {
+                _duLieuAnhChuKyPng = await File.ReadAllBytesAsync(tepHienTai);
+                _anhXemTruocBase64 = "data:image/png;base64," + Convert.ToBase64String(_duLieuAnhChuKyPng);
+            }
+        }
+
+        if (_duLieuAnhChuKyPng is null)
+            await NapMauChuKyCoSanAsync();
+
+        _hienThiHopThoaiKySo = true;
+    }
+
+    private async Task NapMauChuKyCoSanAsync()
+    {
+        _loiHopThoaiKySo = string.Empty;
+        var duongDanMau = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "images", "chu-ky-mau.png");
+        if (!File.Exists(duongDanMau))
+            duongDanMau = Path.Combine(AppContext.BaseDirectory, "wwwroot", "images", "chu-ky-mau.png");
+        if (File.Exists(duongDanMau))
+        {
+            _duLieuAnhChuKyPng = await File.ReadAllBytesAsync(duongDanMau);
+            _anhXemTruocBase64 = "data:image/png;base64," + Convert.ToBase64String(_duLieuAnhChuKyPng);
+        }
+        else
+        {
+            _loiHopThoaiKySo = "Không tìm thấy tệp chữ ký mẫu. Vui lòng tải lên tệp .png từ máy.";
+        }
+    }
+
+    private async Task KhiChonTepChuKyPngAsync(InputFileChangeEventArgs suKienChon)
+    {
+        _loiHopThoaiKySo = string.Empty;
+        var tep = suKienChon.File;
+        if (tep is null) return;
+
+        if (!tep.Name.EndsWith(".png", StringComparison.OrdinalIgnoreCase) && tep.ContentType != "image/png")
+        {
+            _loiHopThoaiKySo = "Vui lòng chỉ chọn tệp hình ảnh định dạng .PNG.";
+            return;
+        }
+
+        await using var luong = tep.OpenReadStream(2 * 1024 * 1024);
+        using var boNho = new MemoryStream();
+        await luong.CopyToAsync(boNho);
+        var bytes = boNho.ToArray();
+
+        if (!DichVuQuyTrinhThoiKhoaBieu.KiemTraDinhDangPngHopLe(bytes))
+        {
+            _loiHopThoaiKySo = "Tệp tải lên không đúng chuẩn ảnh PNG hợp lệ (hoặc vượt quá 2 MB).";
+            return;
+        }
+
+        _duLieuAnhChuKyPng = bytes;
+        _anhXemTruocBase64 = "data:image/png;base64," + Convert.ToBase64String(bytes);
+    }
+
+    private async Task XacNhanKySoVaCongBoAsync()
+    {
+        if (_phienBanHienTai is null || _duLieuAnhChuKyPng is null) return;
+        var (maNguoiDung, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+
+        KetQuaXuLy ketQua = _phienBanHienTai.Status == TimetableStatus.Published
+            ? await DichVuQuyTrinh.CapNhatChuKySoAsync(_phienBanHienTai.Id, maNguoiDung, _duLieuAnhChuKyPng, _hoTenNguoiKy, _chucDanhNguoiKy)
+            : await DichVuQuyTrinh.PheDuyetVaCongBoAsync(_phienBanHienTai.Id, maNguoiDung, _duLieuAnhChuKyPng, _hoTenNguoiKy, _chucDanhNguoiKy);
+
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        if (ketQua.ThanhCong)
+        {
+            _hienThiHopThoaiKySo = false;
+            await TaiDuLieuNamHocAsync();
+        }
+        else
+        {
+            _loiHopThoaiKySo = ketQua.ThongBao;
+        }
+    }
+
+    private async Task TuChoiPhienBan()
+    {
+        if (_phienBanHienTai is null) return;
+        var (maNguoiDung, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        var ketQua = await DichVuQuyTrinh.TuChoiPhienBanAsync(_phienBanHienTai.Id, maNguoiDung, "Yêu cầu kiểm tra và điều chỉnh lại");
+        _thaoTacThanhCong = ketQua.ThanhCong; _thongBaoTrangThai = ketQua.ThongBao;
+        await TaiDuLieuNamHocAsync();
+    }
+
+    private async Task TaoBanSaoLuuMoi()
+    {
+        var ketQua = await DichVuQuyTrinh.TaoBanSaoLuuSqlServerAsync();
+        _thaoTacThanhCong = ketQua.ThanhCong; _thongBaoTrangThai = ketQua.ThongBao;
+        _danhSachBanSaoLuu = DichVuQuyTrinh.LayDanhSachBanSaoLuu();
+    }
+
+    private async Task PhucHoiBanSaoLuu(string tenTep)
+    {
+        var ketQua = await DichVuQuyTrinh.PhucHoiTuBanSaoLuuAsync(tenTep);
+        _thaoTacThanhCong = ketQua.ThanhCong; _thongBaoTrangThai = ketQua.ThongBao;
+        await TaiDuLieuNamHocAsync();
+    }
+}

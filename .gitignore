@@ -1,0 +1,29 @@
+# Visual Studio / Rider / OS
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.DS_Store
+Thumbs.db
+
+# .NET build artifacts
+**/bin/
+**/obj/
+TestResults/
+*.log
+
+# Database backups & local files
+*.bak
+*.db
+*.mdf
+*.ldf
+
+# Runtime uploaded signature PNGs (keep default sample in wwwroot/images/)
+BaiTapLon/wwwroot/uploads/signatures/*.png
+
+# Local personal backup script & UI reference mockups (kept locally, not pushed)
+/backup_to_drive.ps1
+/anhthoikhaobieu.jpg
+/mo_phong_he_thong_quan_ly_dao_tao.html
+/Mo_phong_QL_Dao_Tao_ANND_Hoan_Chinh.html

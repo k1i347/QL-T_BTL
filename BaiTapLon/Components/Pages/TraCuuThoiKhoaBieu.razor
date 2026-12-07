@@ -1,0 +1,363 @@
+@page "/lookup"
+@attribute [Authorize]
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuDaoTaoVaRangBuoc DichVuDaoTao
+@inject DichVuTraCuuVaBaoCao DichVuBaoCao
+
+<PageTitle>Tra cứu Thời khóa biểu</PageTitle>
+
+<div class="pagehead">
+    <div>
+        <h1>
+            @(_vaiTroHienTai == UserRole.GiaoVien ? "Lịch giảng dạy Cá nhân (52 tuần)" :
+              _vaiTroHienTai == UserRole.SinhVien ? "Lịch học Tập trung của Lớp (52 tuần)" :
+              "Thời khóa biểu giảng dạy (52 tuần)")
+        </h1>
+        <p>
+            @if (_vaiTroHienTai == UserRole.GiaoVien)
+            {
+                <span>Chế độ bảo mật cá nhân: Hiển thị lịch giảng dạy chính khóa các lớp bạn phụ trách (lịch thi xem riêng tại mục Lịch thi các lớp).</span>
+            }
+            else if (_vaiTroHienTai == UserRole.SinhVien)
+            {
+                <span>Chế độ sinh viên: Hiển thị đầy đủ Thời khóa biểu học chính khóa kết hợp Lịch thi kết thúc học phần của lớp bạn.</span>
+            }
+            else
+            {
+                <span>Tra cứu lịch học chính khóa 52 tuần theo lớp, giáo viên, phòng học, môn học (chọn giáo viên/môn học sẽ tự lọc mục phù hợp còn lại; lịch thi xem ở mục Lịch thi các lớp).</span>
+            }
+        </p>
+    </div>
+    <div class="actions">
+        <a class="mbtn success" href="@TaoDuongDanXuatTep("pdf")" target="_blank">
+            @(_vaiTroHienTai == UserRole.SinhVien ? "⇩ Tải PDF (Lịch học + Lịch thi)" : "⇩ Tải PDF Lịch học")
+        </a>
+        <a class="mbtn primary" href="@TaoDuongDanXuatTep("html")" target="_blank">🖨 Biểu mẫu In</a>
+        <a class="mbtn" href="@TaoDuongDanXuatTep("csv")" target="_blank">⇩ Xuất CSV</a>
+    </div>
+</div>
+
+@if (_vaiTroHienTai == UserRole.Admin)
+{
+    <div class="mcard mb-3">
+        <div class="cardbody">
+            <div class="toolbar">
+                <div class="field" style="min-width:130px;">
+                    <label>Năm học</label>
+                    <select value="@_maNamHocDangChon" @onchange="KhiDoiNamHocAsync">
+                        @foreach (var namHoc in _danhSachNamHoc)
+                        {
+                            <option value="@namHoc.Id">@namHoc.AcademicYear</option>
+                        }
+                    </select>
+                </div>
+                <div class="field" style="min-width:190px;">
+                    <label>Chế độ xem</label>
+                    <select @bind="_cheDoLocCanBo" @bind:after="KhiDoiCheDoLocAsync">
+                        <option value="class">Theo Lớp học (Mẫu chuẩn)</option>
+                        <option value="teacher">Theo Giáo viên (Lịch dạy GV)</option>
+                        <option value="room">Theo Phòng học</option>
+                    </select>
+                </div>
+                @if (_cheDoLocCanBo == "class")
+                {
+                    <div class="field" style="min-width:220px; flex:1;">
+                        <label>Chọn Lớp học</label>
+                        <select @bind="_maLopLoc" @bind:after="KhiDoiLopLocAsync">
+                            @foreach (var lop in _danhSachLopHoc)
+                            {
+                                <option value="@lop.Id">@lop.Code - @lop.Name</option>
+                            }
+                        </select>
+                    </div>
+                }
+                else if (_cheDoLocCanBo == "teacher")
+                {
+                    <div class="field" style="min-width:240px; flex:1;">
+                        <label>Chọn Giáo viên (@DanhSachGiaoVienPhuHop.Count() phù hợp)</label>
+                        <select @bind="_maGiaoVienLoc" @bind:after="KhiDoiGiaoVienLocAsync">
+                            <option value="">-- Tất cả giáo viên phù hợp --</option>
+                            @foreach (var giaoVien in DanhSachGiaoVienPhuHop)
+                            {
+                                <option value="@giaoVien.Id">@giaoVien.Code - @giaoVien.FullName</option>
+                            }
+                        </select>
+                    </div>
+                }
+                else
+                {
+                    <div class="field" style="min-width:220px; flex:1;">
+                        <label>Chọn Phòng học</label>
+                        <select @bind="_maPhongLoc" @bind:after="TaiDuLieuTraCuuAsync">
+                            <option value="">-- Tất cả phòng --</option>
+                            @foreach (var phong in _danhSachPhongHoc)
+                            {
+                                <option value="@phong.Id">@phong.Code - @phong.Name</option>
+                            }
+                        </select>
+                    </div>
+                }
+                <div class="field" style="min-width:210px;">
+                    <label>Lọc Môn học (@DanhSachMonHocPhuHop.Count() môn)</label>
+                    <select @bind="_maMonLoc" @bind:after="KhiDoiMonLocAsync">
+                        <option value="">-- Tất cả môn phù hợp --</option>
+                        @foreach (var mon in DanhSachMonHocPhuHop)
+                        {
+                            <option value="@mon.Id">@mon.ShortCode - @mon.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="d-flex align-items-center gap-2" style="align-self:end;">
+                    <label class="d-flex align-items-center gap-1" style="font-size:13px; cursor:pointer;">
+                        <input type="checkbox" style="width:auto;" @bind="_chiHienThiLichBu" @bind:after="TaiDuLieuTraCuuAsync" />
+                        <span>Chỉ Lịch bù</span>
+                    </label>
+                    <button class="mbtn small @(_cheDoHienThi == "annual" ? "primary" : "")" @onclick='() => _cheDoHienThi = "annual"'>Biểu mẫu 52 tuần</button>
+                    <button class="mbtn small @(_cheDoHienThi == "list" ? "primary" : "")" @onclick='() => _cheDoHienThi = "list"'>Danh sách</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="toolbar">
+        <label class="d-flex align-items-center gap-2" style="font-size:13.5px; cursor:pointer;">
+            <input type="checkbox" style="width:auto;" @bind="_chiHienThiLichBu" @bind:after="TaiDuLieuTraCuuAsync" />
+            <span>Chỉ hiển thị Lịch học bù / Hoãn do sự kiện</span>
+        </label>
+        <div class="actions ms-auto">
+            <button class="mbtn small @(_cheDoHienThi == "annual" ? "primary" : "")" @onclick='() => _cheDoHienThi = "annual"'>Biểu mẫu 52 tuần</button>
+            <button class="mbtn small @(_cheDoHienThi == "list" ? "primary" : "")" @onclick='() => _cheDoHienThi = "list"'>Danh sách chi tiết</button>
+        </div>
+    </div>
+}
+
+@if (_duLieuLichNam?.PhienBanLich is null)
+{
+    <div class="notice warn">Năm học này chưa có thời khóa biểu nào được công bố.</div>
+}
+else if (_cheDoHienThi == "annual")
+{
+    <BangThoiKhoaBieu52Tuan DuLieu="_duLieuLichNam" HienThiPhongTrongCheDoLop="true" />
+}
+else
+{
+    <div class="mcard">
+        <div class="cardbody tablewrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Tuần</th><th>Thứ / Ca</th><th>Lớp</th><th>Môn học</th>
+                        @if (_vaiTroHienTai != UserRole.SinhVien)
+                        {
+                            <th>Giáo viên</th>
+                        }
+                        <th>Phòng</th><th>Loại &amp; Trạng thái</th><th>Ghi chú</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var buoi in _duLieuLichNam.DanhSachBuoiHoc)
+                    {
+                        <tr>
+                            <td><b>Tuần @buoi.WeekNumber</b></td>
+                            <td>@HienThiNhanTiengViet.LayTenThu(buoi.DayOfWeek) · @HienThiNhanTiengViet.LayNhanCaHoc(buoi.SessionBlock) (@(buoi.PeriodCount)t)</td>
+                            <td><b>@buoi.ClassGroup?.Code</b></td>
+                            <td><span class="tag blue">@buoi.Subject?.ShortCode</span> @buoi.Subject?.Name</td>
+                            @if (_vaiTroHienTai != UserRole.SinhVien)
+                            {
+                                <td>@buoi.Teacher?.FullName</td>
+                            }
+                            <td>@buoi.Room?.Code</td>
+                            <td>
+                                <span class="tag @(buoi.IsExam ? "amber" : (buoi.IsMakeup ? "green" : "blue"))">
+                                    @(buoi.IsExam ? "Thi kết thúc" : (buoi.IsMakeup ? "Học bù" : "Chính khóa"))
+                                </span>
+                                <span class="muted">@buoi.Status.ToLabel()</span>
+                            </td>
+                            <td class="muted">@buoi.Notes</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? TrangThaiXacThucTask { get; set; }
+
+    private UserRole _vaiTroHienTai = UserRole.SinhVien;
+    private int? _maGiaoVienBiKhoa;
+    private int? _maLopBiKhoa;
+
+    private int _maNamHocDangChon;
+    private string _cheDoLocCanBo = "class";
+    private int? _maLopLoc;
+    private int? _maGiaoVienLoc;
+    private int? _maPhongLoc;
+    private int? _maMonLoc;
+    private bool _chiHienThiLichBu;
+    private string _cheDoHienThi = "annual";
+
+    private List<AcademicTerm> _danhSachNamHoc = new();
+    private List<ClassGroup> _danhSachLopHoc = new();
+    private List<Teacher> _danhSachGiaoVien = new();
+    private List<Room> _danhSachPhongHoc = new();
+    private List<Subject> _danhSachMonHoc = new();
+    private List<TeachingAssignment> _danhSachPhanCong = new();
+    private DuLieuThoiKhoaBieuNam? _duLieuLichNam;
+
+    /// <summary>
+    /// Lọc danh sách Giáo viên phù hợp theo Môn học đang chọn (chỉ hiện các giáo viên dạy môn đó).
+    /// </summary>
+    private IEnumerable<Teacher> DanhSachGiaoVienPhuHop => !_maMonLoc.HasValue
+        ? _danhSachGiaoVien
+        : _danhSachGiaoVien.Where(gv =>
+            _danhSachPhanCong.Any(pc => pc.SubjectId == _maMonLoc.Value && pc.TeacherId == gv.Id));
+
+    /// <summary>
+    /// Lọc danh sách Môn học phù hợp theo Giáo viên (hoặc theo Lớp học) đang chọn.
+    /// </summary>
+    private IEnumerable<Subject> DanhSachMonHocPhuHop
+    {
+        get
+        {
+            if (_cheDoLocCanBo == "teacher" && _maGiaoVienLoc.HasValue)
+            {
+                return _danhSachMonHoc.Where(mon =>
+                    _danhSachPhanCong.Any(pc => pc.TeacherId == _maGiaoVienLoc.Value && pc.SubjectId == mon.Id));
+            }
+            if (_cheDoLocCanBo == "class" && _maLopLoc.HasValue)
+            {
+                return _danhSachMonHoc.Where(mon =>
+                    _danhSachPhanCong.Any(pc => pc.ClassGroupId == _maLopLoc.Value && pc.SubjectId == mon.Id));
+            }
+            return _danhSachMonHoc;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (_, vaiTro, _, maGiaoVien, maLopHoc) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        _vaiTroHienTai = vaiTro;
+        _maGiaoVienBiKhoa = maGiaoVien;
+        _maLopBiKhoa = maLopHoc;
+
+        _danhSachNamHoc = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        if (_vaiTroHienTai == UserRole.Admin)
+        {
+            _danhSachLopHoc = await DichVuDanhMuc.LayDanhSachLopHocAsync();
+            _danhSachGiaoVien = await DichVuDanhMuc.LayDanhSachGiaoVienAsync();
+            _danhSachPhongHoc = await DichVuDanhMuc.LayDanhSachPhongHocAsync();
+            _danhSachMonHoc = await DichVuDanhMuc.LayDanhSachMonHocAsync();
+            _maLopLoc = _danhSachLopHoc.FirstOrDefault()?.Id;
+        }
+
+        var namHienHanh = _danhSachNamHoc.FirstOrDefault(n => n.IsCurrent) ?? _danhSachNamHoc.FirstOrDefault();
+        if (namHienHanh is not null)
+        {
+            _maNamHocDangChon = namHienHanh.Id;
+            if (_vaiTroHienTai == UserRole.Admin)
+                _danhSachPhanCong = await DichVuDaoTao.LayDanhSachPhanCongAsync(_maNamHocDangChon);
+            await TaiDuLieuTraCuuAsync();
+        }
+    }
+
+    private async Task KhiDoiNamHocAsync(ChangeEventArgs suKienDoi)
+    {
+        if (int.TryParse(suKienDoi.Value?.ToString(), out var maMoi))
+        {
+            _maNamHocDangChon = maMoi;
+            if (_vaiTroHienTai == UserRole.Admin)
+                _danhSachPhanCong = await DichVuDaoTao.LayDanhSachPhanCongAsync(_maNamHocDangChon);
+            await TaiDuLieuTraCuuAsync();
+        }
+    }
+
+    private async Task KhiDoiCheDoLocAsync()
+    {
+        _maLopLoc = _cheDoLocCanBo == "class" ? _danhSachLopHoc.FirstOrDefault()?.Id : null;
+        _maGiaoVienLoc = _cheDoLocCanBo == "teacher" ? _danhSachGiaoVien.FirstOrDefault()?.Id : null;
+        _maPhongLoc = null;
+        _maMonLoc = null;
+        await TaiDuLieuTraCuuAsync();
+    }
+
+    private async Task KhiDoiLopLocAsync()
+    {
+        if (_maMonLoc.HasValue && !DanhSachMonHocPhuHop.Any(m => m.Id == _maMonLoc.Value))
+            _maMonLoc = null;
+        await TaiDuLieuTraCuuAsync();
+    }
+
+    private async Task KhiDoiGiaoVienLocAsync()
+    {
+        // Nếu đã chọn Giáo viên mà môn đang lọc không thuộc các môn GV đó dạy -> xóa bộ lọc môn để hiển thị toàn bộ môn của GV
+        if (_maGiaoVienLoc.HasValue && _maMonLoc.HasValue &&
+            !_danhSachPhanCong.Any(pc => pc.TeacherId == _maGiaoVienLoc.Value && pc.SubjectId == _maMonLoc.Value))
+        {
+            _maMonLoc = null;
+        }
+        await TaiDuLieuTraCuuAsync();
+    }
+
+    private async Task KhiDoiMonLocAsync()
+    {
+        // Nếu đang ở chế độ Theo Giáo viên và chọn Môn mới -> giữ GV nếu GV đó có dạy môn mới, nếu không xóa chọn GV để hiện danh sách GV phù hợp
+        if (_cheDoLocCanBo == "teacher" && _maMonLoc.HasValue && _maGiaoVienLoc.HasValue &&
+            !_danhSachPhanCong.Any(pc => pc.SubjectId == _maMonLoc.Value && pc.TeacherId == _maGiaoVienLoc.Value))
+        {
+            _maGiaoVienLoc = null;
+        }
+        await TaiDuLieuTraCuuAsync();
+    }
+
+    private async Task TaiDuLieuTraCuuAsync()
+    {
+        if (_vaiTroHienTai == UserRole.GiaoVien)
+        {
+            if (!_maGiaoVienBiKhoa.HasValue) { _duLieuLichNam = null; return; }
+            _duLieuLichNam = await DichVuBaoCao.LayDuLieuThoiKhoaBieuNamAsync(
+                _maNamHocDangChon, maGiaoVien: _maGiaoVienBiKhoa.Value, chiLayLichBu: _chiHienThiLichBu, baoGomLichThi: false);
+        }
+        else if (_vaiTroHienTai == UserRole.SinhVien)
+        {
+            if (!_maLopBiKhoa.HasValue) { _duLieuLichNam = null; return; }
+            _duLieuLichNam = await DichVuBaoCao.LayDuLieuThoiKhoaBieuNamAsync(
+                _maNamHocDangChon, maLopHoc: _maLopBiKhoa.Value, chiLayLichBu: _chiHienThiLichBu, baoGomLichThi: true);
+        }
+        else
+        {
+            _duLieuLichNam = await DichVuBaoCao.LayDuLieuThoiKhoaBieuNamAsync(
+                _maNamHocDangChon, _maLopLoc, _maGiaoVienLoc, _maPhongLoc, _maMonLoc, _chiHienThiLichBu, baoGomLichThi: false);
+        }
+    }
+
+    private string TaoDuongDanXuatTep(string dinhDang)
+    {
+        var thamSoTruyVan = new List<string>
+        {
+            $"termId={_maNamHocDangChon}",
+            $"format={dinhDang}",
+            _vaiTroHienTai == UserRole.SinhVien ? "includeExams=true" : "includeExams=false"
+        };
+        if (_vaiTroHienTai == UserRole.GiaoVien && _maGiaoVienBiKhoa.HasValue)
+        {
+            thamSoTruyVan.Add($"teacherId={_maGiaoVienBiKhoa.Value}");
+        }
+        else if (_vaiTroHienTai == UserRole.SinhVien && _maLopBiKhoa.HasValue)
+        {
+            thamSoTruyVan.Add($"classId={_maLopBiKhoa.Value}");
+        }
+        else
+        {
+            if (_maLopLoc.HasValue) thamSoTruyVan.Add($"classId={_maLopLoc}");
+            if (_maGiaoVienLoc.HasValue) thamSoTruyVan.Add($"teacherId={_maGiaoVienLoc}");
+            if (_maPhongLoc.HasValue) thamSoTruyVan.Add($"roomId={_maPhongLoc}");
+            if (_maMonLoc.HasValue) thamSoTruyVan.Add($"subjectId={_maMonLoc}");
+        }
+        if (_chiHienThiLichBu) thamSoTruyVan.Add("makeupOnly=true");
+        return "/api/export/timetable?" + string.Join("&", thamSoTruyVan);
+    }
+}

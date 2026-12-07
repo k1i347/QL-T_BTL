@@ -1,0 +1,25 @@
+﻿<CascadingAuthenticationState>
+    <Router AppAssembly="typeof(Program).Assembly">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+                <NotAuthorized>
+                    @if (context.User.Identity?.IsAuthenticated != true)
+                    {
+                        <ChuyenHuongDangNhap />
+                    }
+                    else
+                    {
+                        <div class="container py-5">
+                            <div class="alert alert-danger shadow-sm">
+                                <h5 class="mb-2">Không có quyền truy cập</h5>
+                                <p class="mb-2">Tài khoản của bạn không có quyền thực hiện chức năng này.</p>
+                                <a href="/" class="btn btn-primary btn-sm">Quay về Trang chủ</a>
+                            </div>
+                        </div>
+                    }
+                </NotAuthorized>
+            </AuthorizeRouteView>
+            <FocusOnNavigate RouteData="routeData" Selector="h1" />
+        </Found>
+    </Router>
+</CascadingAuthenticationState>

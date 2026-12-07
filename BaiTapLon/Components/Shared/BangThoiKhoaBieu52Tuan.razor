@@ -1,0 +1,306 @@
+@* Biểu mẫu hiển thị Thời khóa biểu cả năm 52 tuần theo chuẩn Học viện An ninh nhân dân (dùng chung cho Lớp học & Giáo viên) *@
+
+@if (DuLieu is null || DuLieu.NamHoc is null)
+{
+    <div class="alert alert-info mb-0">Chưa có dữ liệu thời khóa biểu để hiển thị.</div>
+}
+else
+{
+    var ngayBatDauNamHoc = DuLieu.NamHoc.StartDate;
+    int tongSoTuan = Math.Max(52, DuLieu.NamHoc.TotalWeeks);
+    bool cheDoGiaoVien = DuLieu.GiaoVienDangXem is not null && DuLieu.LopDangXem is null;
+
+    <div class="annual-doc shadow-sm">
+        <!-- Tiêu đề đầu trang chuẩn biểu mẫu -->
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <img src="/images/logo-hvannd.jpg" alt="Logo HVANND" style="width:44px; height:44px; border-radius:50%; object-fit:cover;" />
+                <div class="text-center fw-bold" style="font-size:12px;">
+                    BỘ CÔNG AN<br />
+                    HỌC VIỆN AN NINH NHÂN DÂN
+                </div>
+            </div>
+            <div class="text-center flex-grow-1">
+                <div class="fw-bold text-uppercase" style="font-size:17px;">
+                    LỊCH GIẢNG DẠY NĂM HỌC @DuLieu.NamHoc.AcademicYear
+                </div>
+                <div class="fst-italic" style="font-size:11px;">
+                    (Thực hiện theo kế hoạch đào tạo chuẩn toàn trường • Phiên bản: @(DuLieu.PhienBanLich?.Name ?? "Chưa công bố"))
+                </div>
+            </div>
+            <div class="text-center fw-bold" style="font-size:12px;">
+                @if (cheDoGiaoVien)
+                {
+                    <span>GIÁO VIÊN: @DuLieu.GiaoVienDangXem!.FullName</span><br />
+                    <span class="fw-normal">Mã GV: @DuLieu.GiaoVienDangXem.Code</span>
+                }
+                else
+                {
+                    <span>LỚP: @(DuLieu.LopDangXem?.Code ?? "TOÀN TRƯỜNG")</span>
+                }
+            </div>
+        </div>
+
+        <!-- Bảng tổng hợp môn học phía trên -->
+        @if (cheDoGiaoVien)
+        {
+            var cacBuoiDayGiaoVien = DuLieu.DanhSachBuoiHoc.Where(b => !b.IsExam && b.Status != SlotStatus.CancelledByEvent).ToList();
+            <div class="mb-2 d-flex flex-wrap gap-3 small fw-bold" style="font-size:12px;">
+                <span>Tổng số lớp phụ trách: @cacBuoiDayGiaoVien.Select(b => b.ClassGroupId).Distinct().Count() lớp</span>
+                <span>• Tổng số buổi/ca dạy cả năm: @cacBuoiDayGiaoVien.Count buổi</span>
+                <span>• Tổng số tiết giảng dạy: @cacBuoiDayGiaoVien.Sum(b => b.PeriodCount) tiết</span>
+            </div>
+            <div class="table-responsive mb-2">
+                <table class="annual-form-table annual-summary-table">
+                    <thead>
+                        <tr>
+                            <th>STT</th>
+                            <th>VT</th>
+                            <th class="text-start">Tên môn học</th>
+                            <th>Lớp phụ trách</th>
+                            <th>Số buổi dạy</th>
+                            <th>Tổng tiết</th>
+                            <th>Phòng học chính</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @{ int soThuTu = 1; }
+                        @foreach (var phanCong in DuLieu.DanhSachPhanCong)
+                        {
+                            var cacBuoiKhop = DuLieu.DanhSachBuoiHoc.Where(b => b.TeachingAssignmentId == phanCong.Id && !b.IsExam && b.Status != SlotStatus.CancelledByEvent).ToList();
+                            var phongHocChinh = cacBuoiKhop.GroupBy(b => b.Room?.Code).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key ?? "-";
+                            <tr>
+                                <td>@(soThuTu++)</td>
+                                <td class="fw-bold">@phanCong.Subject?.ShortCode</td>
+                                <td class="text-start">@phanCong.Subject?.Name</td>
+                                <td class="fw-bold">@phanCong.ClassGroup?.Code</td>
+                                <td>@cacBuoiKhop.Count</td>
+                                <td>@cacBuoiKhop.Sum(b => b.PeriodCount)/@phanCong.TotalPeriods</td>
+                                <td>@phongHocChinh</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else
+        {
+            var danhSachMonKhongTrung = DuLieu.DanhSachPhanCong
+                .GroupBy(pc => pc.SubjectId)
+                .Select(nhom => nhom.First())
+                .ToList();
+            int soDongBangMon = (int)Math.Ceiling(danhSachMonKhongTrung.Count / 3.0);
+
+            if (soDongBangMon > 0)
+            {
+                <div class="table-responsive mb-2">
+                    <table class="annual-form-table annual-summary-table">
+                        <thead>
+                            <tr>
+                                @for (int nhomCot = 0; nhomCot < 3; nhomCot++)
+                                {
+                                    <th>STT</th>
+                                    <th>VT</th>
+                                    <th class="text-start">Tên môn học</th>
+                                    <th>STC/ST</th>
+                                    <th>ĐV</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (int dong = 0; dong < soDongBangMon; dong++)
+                            {
+                                <tr>
+                                    @for (int nhomCot = 0; nhomCot < 3; nhomCot++)
+                                    {
+                                        int chiSo = dong + nhomCot * soDongBangMon;
+                                        if (chiSo < danhSachMonKhongTrung.Count)
+                                        {
+                                            var phanCongMon = danhSachMonKhongTrung[chiSo];
+                                            <td>@(chiSo + 1)</td>
+                                            <td class="fw-bold">@phanCongMon.Subject?.ShortCode</td>
+                                            <td class="text-start">@phanCongMon.Subject?.Name</td>
+                                            <td>@(phanCongMon.Subject?.Credits)/@phanCongMon.TotalPeriods</td>
+                                            <td>@phanCongMon.Subject?.Department?.Code</td>
+                                        }
+                                        else
+                                        {
+                                            <td></td><td></td><td></td><td></td><td></td>
+                                        }
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+
+        <!-- Ma trận 52 tuần x Thứ 2..Thứ 7 (S1, S2, C1, C2) -->
+        <div class="table-responsive">
+            <table class="annual-form-table">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="width:36px;">Tuần</th>
+                        <th rowspan="2" style="width:74px;">Từ - đến</th>
+                        <th colspan="4">2</th>
+                        <th colspan="4">3</th>
+                        <th colspan="4">4</th>
+                        <th colspan="4">5</th>
+                        <th colspan="4">6</th>
+                        <th colspan="2">7</th>
+                    </tr>
+                    <tr>
+                        @for (int thu = 2; thu <= 6; thu++)
+                        {
+                            <th>S1</th><th>S2</th><th>C1</th><th>C2</th>
+                        }
+                        <th>S1</th><th>S2</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (int soTuan = 1; soTuan <= tongSoTuan; soTuan++)
+                    {
+                        var tuanHienTai = soTuan;
+                        var nghiCaTuan = HienThiNhanTiengViet.TimSuKienNghiCaTuan(DuLieu.DanhSachSuKienNam, ngayBatDauNamHoc, tuanHienTai);
+
+                        <tr>
+                            <td class="fw-bold">@tuanHienTai</td>
+                            <td style="white-space:nowrap">@HienThiNhanTiengViet.DinhDangKhoangNgayTuan(ngayBatDauNamHoc, tuanHienTai)</td>
+
+                            @if (nghiCaTuan is not null)
+                            {
+                                <td colspan="22" class="annual-cell-holiday">@nghiCaTuan.Title</td>
+                            }
+                            else
+                            {
+                                var buoiTrongTuan = DuLieu.DanhSachBuoiHoc.Where(b => b.WeekNumber == tuanHienTai).ToList();
+
+                                @foreach (var (thu, ca) in DanhSachOCaHoc)
+                                {
+                                    var nghiTrongNgay = HienThiNhanTiengViet.TimSuKienNghiTheoNgay(DuLieu.DanhSachSuKienNam, ngayBatDauNamHoc, tuanHienTai, thu);
+
+                                    if (nghiTrongNgay is not null)
+                                    {
+                                        <td class="annual-cell-holiday" style="font-size:10px;">@nghiTrongNgay.Title</td>
+                                    }
+                                    else
+                                    {
+                                        var buoiTrongO = buoiTrongTuan.Where(b => b.DayOfWeek == thu && b.SessionBlock == ca).ToList();
+                                        if (buoiTrongO.Count == 0)
+                                        {
+                                            <td></td>
+                                        }
+                                        else
+                                        {
+                                            var buoiChinh = buoiTrongO[0];
+                                            var lopCss = buoiChinh.Status == SlotStatus.CancelledByEvent
+                                                ? "annual-cell-cancelled"
+                                                : (buoiChinh.IsMakeup ? "annual-cell-makeup" : (buoiChinh.IsExam ? "annual-cell-exam" : "annual-cell-slot"));
+                                            var lopCoTheBam = KhiChonBuoiHoc.HasDelegate ? "clickable" : "";
+                                            var chuThichNoi = $"Tuần {tuanHienTai} - {HienThiNhanTiengViet.LayTenThu(thu)} ({HienThiNhanTiengViet.LayNhanCaHoc(ca)}) | Lớp: {buoiChinh.ClassGroup?.Code} | Môn: {buoiChinh.Subject?.Name} | GV: {buoiChinh.Teacher?.FullName} | Phòng: {buoiChinh.Room?.Code} | {buoiChinh.Notes}";
+
+                                            <td class="@lopCss @lopCoTheBam" title="@chuThichNoi" @onclick="() => XuLyKhiBamBuoiHoc(buoiChinh)">
+                                                @if (buoiChinh.IsExam)
+                                                {
+                                                    <span>Thi @buoiChinh.Subject?.ShortCode</span>
+                                                }
+                                                else
+                                                {
+                                                    <span>@buoiChinh.Subject?.ShortCode @(buoiChinh.PeriodCount)t</span>
+                                                }
+                                                @if (cheDoGiaoVien)
+                                                {
+                                                    <div style="font-size:9.5px;font-weight:normal;color:#1e3a8a;">
+                                                        @buoiChinh.ClassGroup?.Code (@buoiChinh.Room?.Code)
+                                                    </div>
+                                                }
+                                                else if (HienThiPhongTrongCheDoLop)
+                                                {
+                                                    <div style="font-size:9px;font-weight:normal;color:#475569;">@buoiChinh.Room?.Code</div>
+                                                }
+                                                @if (buoiChinh.IsMakeup)
+                                                {
+                                                    <div style="font-size:9px;">(Bù)</div>
+                                                }
+                                                @if (buoiTrongO.Count > 1)
+                                                {
+                                                    <div style="font-size:9px;color:#0f172a;">(+@(buoiTrongO.Count - 1))</div>
+                                                }
+                                            </td>
+                                        }
+                                    }
+                                }
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Chân trang: Ghi chú + Thời gian biểu + Chữ ký -->
+        <div class="row mt-3 g-3 align-items-start" style="font-size:12px;">
+            <div class="col-md-4">
+                <div class="fw-bold fst-italic">Ghi chú:</div>
+                <div>- Cán bộ quản lý đào tạo: Phòng QLĐT.</div>
+                <div>
+                    @if (DuLieu.DanhSachBuoiHoc.Any(b => b.IsExam))
+                    {
+                        <span>- Ô nền vàng: Thi kết thúc | </span>
+                    }
+                    Nền xanh lá: Lịch học bù | Nền đỏ gạch: Hoãn do sự kiện.
+                </div>
+            </div>
+            <div class="col-md-4">
+                <table class="annual-form-table">
+                    <thead>
+                        <tr><th colspan="3">Thời gian biểu</th></tr>
+                        <tr><th></th><th>Sáng</th><th>Chiều</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td class="fw-bold">Tiết 1</td><td>7h30–8h20</td><td>13h00–13h50</td></tr>
+                        <tr><td class="fw-bold">Tiết 2</td><td>8h30–9h20</td><td>14h00–14h50</td></tr>
+                        <tr><td class="fw-bold">Tiết 3</td><td>9h30–10h20</td><td>15h00–15h50</td></tr>
+                        <tr><td class="fw-bold">Tiết 4</td><td>10h30–11h20</td><td>16h00–16h50</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="col-md-4 text-center">
+                <div class="fst-italic">Hà Nội, ngày @DateTime.Now.ToString("dd") tháng @DateTime.Now.ToString("MM") năm @DateTime.Now.ToString("yyyy")</div>
+                <div class="fw-bold">@(DuLieu.PhienBanLich?.SignedByTitle ?? "TL. GIÁM ĐỐC / TRƯỞNG PHÒNG QLĐT")</div>
+                @if (!string.IsNullOrWhiteSpace(DuLieu.PhienBanLich?.DigitalSignaturePath))
+                {
+                    <div class="my-1">
+                        <img src="@DuLieu.PhienBanLich.DigitalSignaturePath" alt="Chữ ký số" style="height:54px; max-width:210px; object-fit:contain;" />
+                    </div>
+                    <div class="fw-bold">@DuLieu.PhienBanLich.SignedByName</div>
+                    @if (!string.IsNullOrWhiteSpace(DuLieu.PhienBanLich.SignatureHash))
+                    {
+                        <div style="font-size:10.5px; color:#166534;">
+                            ✓ Đã ký số điện tử · @DuLieu.PhienBanLich.SignedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") · Mã: @DuLieu.PhienBanLich.SignatureHash[..Math.Min(12, DuLieu.PhienBanLich.SignatureHash.Length)]
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public DuLieuThoiKhoaBieuNam? DuLieu { get; set; }
+    [Parameter] public bool HienThiPhongTrongCheDoLop { get; set; } = false;
+    [Parameter] public EventCallback<ScheduleSlot> KhiChonBuoiHoc { get; set; }
+
+    private static readonly (int Thu, int Ca)[] DanhSachOCaHoc =
+    {
+        (2, 1), (2, 2), (2, 3), (2, 4),
+        (3, 1), (3, 2), (3, 3), (3, 4),
+        (4, 1), (4, 2), (4, 3), (4, 4),
+        (5, 1), (5, 2), (5, 3), (5, 4),
+        (6, 1), (6, 2), (6, 3), (6, 4),
+        (7, 1), (7, 2)
+    };
+
+    private Task XuLyKhiBamBuoiHoc(ScheduleSlot buoiHoc)
+        => KhiChonBuoiHoc.HasDelegate ? KhiChonBuoiHoc.InvokeAsync(buoiHoc) : Task.CompletedTask;
+}

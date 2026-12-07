@@ -1,0 +1,122 @@
+﻿@inherits LayoutComponentBase
+@inject DichVuQuyTrinhThoiKhoaBieu DichVuQuyTrinh
+@inject NavigationManager DieuHuong
+
+<AuthorizeView>
+    <Authorized>
+        <div class="app-shell">
+            <aside class="sidebar @(_dangMoMenuMobile ? "open" : "")">
+                <NavMenu OnNavigate="DongMenuMobile" />
+            </aside>
+            <div class="mobileveil @(_dangMoMenuMobile ? "show" : "")" @onclick="DongMenuMobile"></div>
+
+            <main class="app-main">
+                <header class="topbar">
+                    <div class="d-flex align-items-center gap-3">
+                        <button type="button" class="hamb" @onclick="ChuyenDoiMenuMobile">☰</button>
+                        <div>
+                            <div style="font-weight:700; color:#152d49;">Cổng quản trị đào tạo</div>
+                            <div class="crumb">Quản lý đào tạo / @TieuDeTrangHienTai</div>
+                        </div>
+                    </div>
+                    <div class="topright">
+                        <span class="muted d-none d-sm-inline" style="font-size:12.5px;">@DateTime.Now.ToString("dd/MM/yyyy")</span>
+                        <a href="/profile" class="text-decoration-none d-flex align-items-center gap-2 text-dark">
+                            <span class="tag blue">@LayNhanVaiTro(context.User)</span>
+                            <div class="avatar" title="@ThongTinNguoiDungHelper.LayHoTen(context.User)">
+                                @LayChuCaiDauTen(ThongTinNguoiDungHelper.LayHoTen(context.User))
+                            </div>
+                            <span class="fw-semibold d-none d-md-inline" style="font-size:13px;">@ThongTinNguoiDungHelper.LayHoTen(context.User)</span>
+                            @if (_soThongBaoChuaDoc > 0)
+                            {
+                                <span class="tag red">@_soThongBaoChuaDoc TB</span>
+                            }
+                        </a>
+                        <form method="post" action="/auth/logout" class="m-0">
+                            <button type="submit" class="mbtn small danger">Đăng xuất</button>
+                        </form>
+                    </div>
+                </header>
+
+                <section class="content-wrap">
+                    @Body
+                </section>
+
+                <footer class="app-footer">
+                    HỌC VIỆN AN NINH NHÂN DÂN · HỆ THỐNG QUẢN LÝ ĐÀO TẠO &amp; XẾP LỊCH HỌC (SQL SERVER / SSMS)
+                </footer>
+            </main>
+        </div>
+    </Authorized>
+    <NotAuthorized>
+        <main class="container-fluid p-0">
+            @Body
+        </main>
+    </NotAuthorized>
+</AuthorizeView>
+
+<div id="blazor-error-ui">
+    Đã xảy ra lỗi không mong muốn.
+    <a href="" class="reload">Tải lại</a>
+    <a class="dismiss">🗙</a>
+</div>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? TrangThaiXacThucTask { get; set; }
+
+    private int _soThongBaoChuaDoc;
+    private bool _dangMoMenuMobile;
+
+    private string TieuDeTrangHienTai
+    {
+        get
+        {
+            var duongDanTuongDoi = DieuHuong.ToBaseRelativePath(DieuHuong.Uri).Split('?')[0].Trim('/');
+            return duongDanTuongDoi switch
+            {
+                "" => "Trang chủ / Tổng quan",
+                "lookup" => "Tra cứu Thời khóa biểu",
+                "exams" => "Lịch thi các lớp",
+                "catalog" => "Quản lý Danh mục",
+                "training" => "Quản lý đào tạo",
+                "scheduler" => "Xếp lịch Tự động",
+                "timetable-manage" => "Sửa lịch, Phê duyệt & Lưu vết",
+                "emergency" => "Sự kiện đột xuất & Học bù",
+                "reports" => "Báo cáo tổng kết",
+                "users" => "Người dùng & Phân quyền",
+                "profile" => "Hồ sơ & Thông báo",
+                _ => "Hệ thống đào tạo"
+            };
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (TrangThaiXacThucTask is null) return;
+        var trangThai = await TrangThaiXacThucTask;
+        if (trangThai.User.Identity?.IsAuthenticated == true)
+        {
+            var maNguoiDung = ThongTinNguoiDungHelper.LayMaNguoiDung(trangThai.User);
+            var vaiTro = ThongTinNguoiDungHelper.LayVaiTro(trangThai.User);
+            var maLop = ThongTinNguoiDungHelper.LayMaLopHoc(trangThai.User);
+            var nguoiDungHienTai = new AppUser { Id = maNguoiDung, Role = vaiTro, ClassGroupId = maLop };
+            var danhSachThongBao = await DichVuQuyTrinh.LayThongBaoChoNguoiDungAsync(nguoiDungHienTai);
+            _soThongBaoChuaDoc = danhSachThongBao.Count(tb => !tb.IsRead);
+        }
+    }
+
+    private void ChuyenDoiMenuMobile() => _dangMoMenuMobile = !_dangMoMenuMobile;
+    private void DongMenuMobile() => _dangMoMenuMobile = false;
+
+    private static string LayNhanVaiTro(System.Security.Claims.ClaimsPrincipal nguoiDung)
+        => ThongTinNguoiDungHelper.LayVaiTro(nguoiDung).ToLabel();
+
+    private static string LayChuCaiDauTen(string hoTen)
+    {
+        var cacTu = hoTen.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (cacTu.Length == 0) return "ND";
+        if (cacTu.Length == 1) return cacTu[0][..Math.Min(2, cacTu[0].Length)].ToUpperInvariant();
+        return $"{cacTu[^2][0]}{cacTu[^1][0]}".ToUpperInvariant();
+    }
+}

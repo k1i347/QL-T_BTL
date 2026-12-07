@@ -1,0 +1,307 @@
+@page "/emergency"
+@attribute [Authorize(Roles = "Admin")]
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuSuKienDotXuatVaHocBu DichVuSuKien
+
+<PageTitle>Sự kiện đột xuất &amp; Học bù</PageTitle>
+
+<div class="pagehead">
+    <div>
+        <h1>Sự kiện đột xuất &amp; đề xuất học bù</h1>
+        <p>Ghi nhận nhiệm vụ đột xuất theo Tuần/Thứ/Tiết, quét tiết bị ảnh hưởng, đề xuất học bù ngày thường hoặc Thứ Bảy và công bố.</p>
+    </div>
+    <div class="actions">
+        <div class="field" style="min-width:210px;">
+            <select value="@_maNamHocDangChon" @onchange="KhiDoiNamHocAsync">
+                @foreach (var namHoc in _danhSachNamHoc)
+                {
+                    <option value="@namHoc.Id">@namHoc.AcademicYear - @namHoc.Name</option>
+                }
+            </select>
+        </div>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_thongBaoTrangThai))
+{
+    <div class="notice @(_thaoTacThanhCong ? "good" : "bad") mb-3">@_thongBaoTrangThai</div>
+}
+
+<div class="grid two">
+    <div class="mcard">
+        <div class="cardhead"><h3>Ghi nhận Sự kiện đột xuất</h3></div>
+        <div class="cardbody">
+            <div class="formgrid">
+                <div class="field full"><label>Tên sự kiện / Nhiệm vụ *</label><input @bind="_tenSuKien" placeholder="VD: Huy động tập huấn, diễn tập..." /></div>
+                <div class="field full"><label>Lý do</label><textarea rows="2" @bind="_lyDo"></textarea></div>
+                <div class="field"><label>Tuần (1–52)</label><input type="number" min="1" max="52" @bind="_soTuan" /></div>
+                <div class="field">
+                    <label>Thứ</label>
+                    <select @bind="_thuTrongTuan">
+                        @for (int thu = 2; thu <= 7; thu++)
+                        {
+                            <option value="@thu">@HienThiNhanTiengViet.LayTenThu(thu)</option>
+                        }
+                    </select>
+                </div>
+                <div class="field"><label>Từ tiết (1–8)</label><input type="number" min="1" max="8" @bind="_tietBatDau" /></div>
+                <div class="field"><label>Đến tiết (1–8)</label><input type="number" min="1" max="8" @bind="_tietKetThuc" /></div>
+                <div class="field full"><label>Ngày diễn ra</label><input type="date" @bind="_ngayDienRa" /></div>
+                <div class="field full">
+                    <label>Các lớp bị huy động:</label>
+                    <div class="p-2" style="border:1px solid var(--line); border-radius:8px; max-height:150px; overflow-y:auto;">
+                        @foreach (var lop in _danhSachLopHoc)
+                        {
+                            bool daChon = _tapMaLopBiHuyDong.Contains(lop.Id);
+                            <label class="d-flex align-items-center gap-2 mb-1" style="font-weight:500; cursor:pointer;">
+                                <input type="checkbox" style="width:auto;" checked="@daChon"
+                                       @onchange="(e) => ChuyenTrangThaiChonLop(lop.Id, (bool)(e.Value ?? false))" />
+                                <span>@lop.Code - @lop.Name</span>
+                            </label>
+                        }
+                    </div>
+                </div>
+            </div>
+            <button class="mbtn primary w-100 justify-content-center mt-3" @onclick="GhiNhanSuKienAsync">Ghi nhận &amp; Quét tiết bị ảnh hưởng</button>
+        </div>
+    </div>
+
+    <div class="grid">
+        <div class="mcard">
+            <div class="cardhead"><h3>Danh sách Sự kiện đã ghi nhận</h3><span class="tag blue">@_danhSachSuKien.Count sự kiện</span></div>
+            <div class="cardbody tablewrap">
+                @if (_danhSachSuKien.Count == 0)
+                {
+                    <div class="muted">Chưa có sự kiện đột xuất nào trong năm học này.</div>
+                }
+                else
+                {
+                    <table class="data">
+                        <thead><tr><th>Sự kiện</th><th>Thời gian</th><th>Lớp huy động</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+                        <tbody>
+                            @foreach (var suKien in _danhSachSuKien)
+                            {
+                                <tr style="@(_suKienDangChon?.Id == suKien.Id ? "background:#edf6ff;" : "")">
+                                    <td><b>@suKien.Title</b><div class="muted" style="font-size:12px;">@suKien.Reason</div></td>
+                                    <td>Tuần @suKien.WeekNumber, @HienThiNhanTiengViet.LayTenThu(suKien.DayOfWeek), T@(suKien.StartPeriod)–@suKien.EndPeriod</td>
+                                    <td>@string.Join(", ", suKien.AffectedClasses.Select(lop => lop.ClassGroup?.Code))</td>
+                                    <td><span class="tag blue">@suKien.Status.ToLabel()</span></td>
+                                    <td><button class="mbtn small primary" @onclick="() => ChonSuKienAsync(suKien)">Xử lý</button></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+
+        @if (_suKienDangChon is not null)
+        {
+            <div class="mcard">
+                <div class="cardhead">
+                    <h3>Xử lý học bù: @_suKienDangChon.Title</h3>
+                    <div class="actions">
+                        @if (_suKienDangChon.Status != EventStatus.Approved)
+                        {
+                            <button class="mbtn small primary" @onclick="() => TimPhuongAnHocBuAsync(_suKienDangChon.Id)">Tìm phương án Học bù</button>
+                            <button class="mbtn small success" @onclick="() => PheDuyetHocBuAsync(_suKienDangChon.Id)">Phê duyệt &amp; Công bố</button>
+                        }
+                    </div>
+                </div>
+                <div class="cardbody">
+                    @if (_danhSachLyDoKhongKhaThi.Count > 0)
+                    {
+                        <div class="notice bad mb-3">
+                            <b>Không thể tự động xếp một số tiết học bù:</b>
+                            <ul class="mb-0 mt-1">
+                                @foreach (var lyDoLoi in _danhSachLyDoKhongKhaThi)
+                                {
+                                    <li>@lyDoLoi</li>
+                                }
+                            </ul>
+                        </div>
+                    }
+
+                    <div class="mb-2 fw-bold" style="font-size:13px;">Tiết học bị ảnh hưởng:</div>
+                    @if (_danhSachBuoiBiAnhHuong.Count == 0)
+                    {
+                        <div class="notice mb-3">Không có tiết học chính khóa nào bị trùng với sự kiện này.</div>
+                    }
+                    else
+                    {
+                        <div class="tablewrap mb-3">
+                            <table class="data">
+                                <thead><tr><th>Lớp</th><th>Môn</th><th>Giáo viên</th><th>Thời gian gốc</th><th>Phòng</th><th>Trạng thái</th></tr></thead>
+                                <tbody>
+                                    @foreach (var buoi in _danhSachBuoiBiAnhHuong)
+                                    {
+                                        <tr>
+                                            <td><b>@buoi.ClassGroup?.Code</b></td>
+                                            <td>@buoi.Subject?.ShortCode</td>
+                                            <td>@buoi.Teacher?.FullName</td>
+                                            <td>Tuần @buoi.WeekNumber, @HienThiNhanTiengViet.LayTenThu(buoi.DayOfWeek) @HienThiNhanTiengViet.LayNhanCaHoc(buoi.SessionBlock)</td>
+                                            <td>@buoi.Room?.Code</td>
+                                            <td><span class="tag @(buoi.Status == SlotStatus.CancelledByEvent ? "red" : "amber")">@buoi.Status.ToLabel()</span></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+
+                    <div class="mb-2 fw-bold" style="font-size:13px;">Phương án học bù đề xuất:</div>
+                    @if (_suKienDangChon.Proposals.Count == 0)
+                    {
+                        <div class="muted">Nhấn "Tìm phương án Học bù" để quét khung giờ trống ngày thường và Thứ Bảy.</div>
+                    }
+                    else
+                    {
+                        <div class="tablewrap">
+                            <table class="data">
+                                <thead><tr><th>Tiết gốc</th><th>Đề xuất học bù</th><th>Phòng</th><th>Loại ngày</th><th>Trạng thái</th><th>Chọn</th></tr></thead>
+                                <tbody>
+                                    @foreach (var deXuat in _suKienDangChon.Proposals)
+                                    {
+                                        <tr style="@(deXuat.Status == ProposalStatus.Selected || deXuat.Status == ProposalStatus.Approved ? "background:#eaf8f0;" : "")">
+                                            <td><b>@deXuat.AffectedSlot?.ClassGroup?.Code</b> - @deXuat.AffectedSlot?.Subject?.ShortCode (T@(deXuat.AffectedSlot?.WeekNumber))</td>
+                                            <td><b>Tuần @deXuat.ProposedWeekNumber, @HienThiNhanTiengViet.LayTenThu(deXuat.ProposedDayOfWeek) · @HienThiNhanTiengViet.LayNhanCaHoc(deXuat.ProposedSessionBlock) (@(deXuat.PeriodCount)t)</b></td>
+                                            <td>@deXuat.ProposedRoom?.Code</td>
+                                            <td><span class="tag @(deXuat.IsSaturday ? "amber" : "blue")">@(deXuat.IsSaturday ? "Thứ Bảy" : "Ngày thường")</span></td>
+                                            <td><span class="tag">@deXuat.Status.ToLabel()</span></td>
+                                            <td>
+                                                @if (_suKienDangChon.Status != EventStatus.Approved && deXuat.Status != ProposalStatus.Selected)
+                                                {
+                                                    <button class="mbtn small success" @onclick="() => ChonPhuongAnAsync(deXuat.Id)">Chọn</button>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? TrangThaiXacThucTask { get; set; }
+
+    private int _maNamHocDangChon;
+    private string _tenSuKien = string.Empty;
+    private string _lyDo = string.Empty;
+    private DateTime _ngayDienRa = new DateTime(2026, 8, 17);
+    private int _soTuan = 3;
+    private int _thuTrongTuan = 2;
+    private int _tietBatDau = 1;
+    private int _tietKetThuc = 4;
+    private HashSet<int> _tapMaLopBiHuyDong = new();
+
+    private string _thongBaoTrangThai = string.Empty;
+    private bool _thaoTacThanhCong;
+
+    private List<AcademicTerm> _danhSachNamHoc = new();
+    private List<ClassGroup> _danhSachLopHoc = new();
+    private List<EmergencyEvent> _danhSachSuKien = new();
+    private EmergencyEvent? _suKienDangChon;
+    private List<ScheduleSlot> _danhSachBuoiBiAnhHuong = new();
+    private List<string> _danhSachLyDoKhongKhaThi = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _danhSachNamHoc = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        _danhSachLopHoc = await DichVuDanhMuc.LayDanhSachLopHocAsync();
+        var namHienHanh = _danhSachNamHoc.FirstOrDefault(n => n.IsCurrent) ?? _danhSachNamHoc.FirstOrDefault();
+        if (namHienHanh is not null)
+        {
+            _maNamHocDangChon = namHienHanh.Id;
+            await TaiDanhSachSuKienAsync();
+        }
+    }
+
+    private async Task KhiDoiNamHocAsync(ChangeEventArgs suKienDoi)
+    {
+        if (int.TryParse(suKienDoi.Value?.ToString(), out var maMoi))
+        {
+            _maNamHocDangChon = maMoi;
+            _suKienDangChon = null;
+            await TaiDanhSachSuKienAsync();
+        }
+    }
+
+    private async Task TaiDanhSachSuKienAsync(int? maSuKienCanChon = null)
+    {
+        _danhSachSuKien = await DichVuSuKien.LayDanhSachSuKienAsync(_maNamHocDangChon);
+        if (maSuKienCanChon.HasValue)
+        {
+            var suKienTimThay = _danhSachSuKien.FirstOrDefault(sk => sk.Id == maSuKienCanChon.Value);
+            if (suKienTimThay is not null) await ChonSuKienAsync(suKienTimThay);
+        }
+        else if (_suKienDangChon is not null)
+        {
+            var suKienTimThay = _danhSachSuKien.FirstOrDefault(sk => sk.Id == _suKienDangChon.Id);
+            if (suKienTimThay is not null) await ChonSuKienAsync(suKienTimThay);
+        }
+    }
+
+    private void ChuyenTrangThaiChonLop(int maLop, bool dangChon)
+    {
+        if (dangChon) _tapMaLopBiHuyDong.Add(maLop);
+        else _tapMaLopBiHuyDong.Remove(maLop);
+    }
+
+    private async Task GhiNhanSuKienAsync()
+    {
+        var (maNguoiDung, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        var ketQua = await DichVuSuKien.GhiNhanSuKienDotXuatAsync(
+            _maNamHocDangChon, _tenSuKien, _lyDo, _ngayDienRa, _soTuan, _thuTrongTuan, _tietBatDau, _tietKetThuc,
+            _tapMaLopBiHuyDong.ToList(), maNguoiDung);
+
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        if (ketQua.ThanhCong && ketQua.SuKien is not null)
+        {
+            _tenSuKien = string.Empty;
+            _lyDo = string.Empty;
+            await TaiDanhSachSuKienAsync(ketQua.SuKien.Id);
+        }
+    }
+
+    private async Task ChonSuKienAsync(EmergencyEvent suKien)
+    {
+        _suKienDangChon = suKien;
+        _danhSachLyDoKhongKhaThi.Clear();
+        _danhSachBuoiBiAnhHuong = await DichVuSuKien.LayCacBuoiBiAnhHuongCuaSuKienAsync(suKien.Id);
+    }
+
+    private async Task TimPhuongAnHocBuAsync(int maSuKien)
+    {
+        var ketQua = await DichVuSuKien.TimPhuongAnHocBuAsync(maSuKien);
+        _danhSachLyDoKhongKhaThi = ketQua.LyDoKhongKhaThi;
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.DanhSachDeXuat.Count > 0
+            ? $"Đã tìm được {ketQua.DanhSachDeXuat.Count} phương án học bù hợp lệ."
+            : "Không tìm thấy phương án học bù khả thi.";
+        await TaiDanhSachSuKienAsync(maSuKien);
+    }
+
+    private async Task ChonPhuongAnAsync(int maDeXuat)
+    {
+        var ketQua = await DichVuSuKien.ChonPhuongAnHocBuAsync(maDeXuat);
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        await TaiDanhSachSuKienAsync(_suKienDangChon?.Id);
+    }
+
+    private async Task PheDuyetHocBuAsync(int maSuKien)
+    {
+        var (maNguoiDung, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        await DichVuSuKien.TrinhDuyetHocBuAsync(maSuKien);
+        var ketQua = await DichVuSuKien.PheDuyetVaApDungHocBuAsync(maSuKien, maNguoiDung);
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        await TaiDanhSachSuKienAsync(maSuKien);
+    }
+}

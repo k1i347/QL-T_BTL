@@ -1,0 +1,241 @@
+@page "/"
+@attribute [Authorize]
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuTraCuuVaBaoCao DichVuTraCuu
+@inject DichVuQuyTrinhThoiKhoaBieu DichVuQuyTrinh
+
+<PageTitle>Trang chủ - Hệ thống Quản lý Đào tạo</PageTitle>
+
+<div class="pagehead">
+    <div>
+        <h1>
+            @(_vaiTroHienTai == UserRole.GiaoVien ? "Không gian Giảng dạy Cá nhân" :
+              _vaiTroHienTai == UserRole.SinhVien ? "Lịch học Tập trung Cá nhân" :
+              "Tổng quan hệ thống")
+        </h1>
+        <p>
+            @(_vaiTroHienTai == UserRole.GiaoVien ? "Theo dõi các lớp phụ trách, tổng số buổi dạy 52 tuần và thông báo cá nhân." :
+              _vaiTroHienTai == UserRole.SinhVien ? "Tra cứu thời khóa biểu cá nhân 52 tuần và thông báo lịch học của lớp." :
+              "Theo dõi tình hình quản lý đào tạo, thời khóa biểu 52 tuần và điều chỉnh học bù toàn trường.")
+        </p>
+    </div>
+    <div class="actions">
+        <a href="/lookup" class="mbtn">◷ Tra cứu TKB của tôi</a>
+        <AuthorizeView Roles="Admin">
+            <a href="/scheduler" class="mbtn primary">✧ Xếp lịch tự động</a>
+            <a href="/emergency" class="mbtn amber">✦ Sự kiện &amp; Học bù</a>
+        </AuthorizeView>
+    </div>
+</div>
+
+@if (_vaiTroHienTai == UserRole.Admin)
+{
+    @if (_thongKeTongQuan is not null)
+    {
+        <div class="grid stats">
+            <div class="mcard stat">
+                <div>
+                    <div class="label">Lớp học</div>
+                    <strong>@_thongKeTongQuan.SoLopHoc</strong>
+                    <div class="sub">@_thongKeTongQuan.SoPhanCong phân công giảng dạy</div>
+                </div>
+                <div class="staticon">♙</div>
+            </div>
+            <div class="mcard stat">
+                <div>
+                    <div class="label">Giảng viên</div>
+                    <strong>@_thongKeTongQuan.SoGiaoVien</strong>
+                    <div class="sub">Mỗi GV có tài khoản riêng</div>
+                </div>
+                <div class="staticon">♟</div>
+            </div>
+            <div class="mcard stat">
+                <div>
+                    <div class="label">Phòng học</div>
+                    <strong>@_thongKeTongQuan.SoPhongHoc</strong>
+                    <div class="sub">@_thongKeTongQuan.SoMonHoc môn học chuẩn</div>
+                </div>
+                <div class="staticon">▧</div>
+            </div>
+            <div class="mcard stat">
+                <div>
+                    <div class="label">Buổi học năm (52 tuần)</div>
+                    <strong>@_thongKeTongQuan.SoBuoiHocHieuLuc</strong>
+                    <div class="sub">@_thongKeTongQuan.SoBuoiHocBu buổi bù · @_thongKeTongQuan.SoSuKienDotXuat sự kiện</div>
+                </div>
+                <div class="staticon">▦</div>
+            </div>
+        </div>
+
+        <div class="grid two">
+            <div class="grid">
+                <div class="mcard">
+                    <div class="cardhead">
+                        <h3>Tiến độ tổ chức đào tạo</h3>
+                        <span class="tag @(_thongKeTongQuan.PhienBanDangCongBo is not null ? "green" : "amber")">
+                            @(_thongKeTongQuan.PhienBanDangCongBo is not null ? "Đã công bố" : "Chưa công bố")
+                        </span>
+                    </div>
+                    <div class="cardbody">
+                        <div class="d-flex justify-content-between mb-2">
+                            <b>Thời khóa biểu 52 tuần đã bố trí</b>
+                            <b>@_thongKeTongQuan.SoBuoiHocHieuLuc buổi học &amp; thi</b>
+                        </div>
+                        <div class="mprogress"><span style="width:@Math.Min(100, _thongKeTongQuan.SoBuoiHocHieuLuc / 25)%"></span></div>
+                        <p class="muted mt-2 mb-0" style="font-size:12px;">
+                            Phiên bản hiện hành: <strong>@(_thongKeTongQuan.PhienBanDangCongBo?.Name ?? "Chưa công bố")</strong>.
+                        </p>
+                        <hr style="border:0; border-top:1px solid var(--line); margin:16px 0;" />
+                        <div class="d-flex justify-content-between mb-2">
+                            <b>Lịch học bù &amp; Nhật ký lưu vết</b>
+                            <b>@_thongKeTongQuan.SoBuoiHocBu buổi bù / @_thongKeTongQuan.SoBanGhiLuuVet log</b>
+                        </div>
+                        <div class="mprogress"><span style="width:@Math.Min(100, Math.Max(15, _thongKeTongQuan.SoBanGhiLuuVet * 10))%; background:#16865b"></span></div>
+                    </div>
+                </div>
+
+                <div class="mcard">
+                    <div class="cardhead"><h3>Thao tác nhanh</h3></div>
+                    <div class="cardbody">
+                        <div class="quick">
+                            <a href="/catalog">＋ Quản lý danh mục</a>
+                            <a href="/training">📋 Quản lý đào tạo</a>
+                            <a href="/scheduler">✧ Xếp lịch tự động</a>
+                            <a href="/exams">✎ Lịch thi các lớp</a>
+                            <a href="/timetable-manage">✓ Sửa lịch &amp; Phê duyệt</a>
+                            <a href="/reports">▥ Báo cáo tổng kết &amp; PDF</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid">
+                <div class="mcard">
+                    <div class="cardhead"><h3>Thông tin hệ thống</h3></div>
+                    <div class="cardbody" style="display:grid; gap:12px;">
+                        <div>
+                            <span class="muted" style="font-size:12px;">Năm học đang quản lý</span>
+                            <b style="display:block;">@(_namHocHienTai?.AcademicYear ?? "2026-2027") (@(_namHocHienTai?.TotalWeeks ?? 52) tuần)</b>
+                        </div>
+                        <div>
+                            <span class="muted" style="font-size:12px;">Chế độ lưu dữ liệu</span>
+                            <b style="display:block;">SQL Server (LocalDB / SSMS) — QuanLyThoiKhoaBieu</b>
+                        </div>
+                        <div>
+                            <span class="muted" style="font-size:12px;">Trạng thái đồng bộ Web ↔ SSMS</span><br />
+                            <span class="tag green">Đang hoạt động · Trigger &amp; View sẵn sàng</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mcard">
+                    <div class="cardhead"><h3>Thông báo mới nhất</h3></div>
+                    <div class="cardbody">
+                        <div class="notice warn mb-3">
+                            Trước khi xếp lịch tự động, cần cập nhật đủ lớp học, chương trình đào tạo, phân công và lịch bận. Mọi điều chỉnh trên lịch đã công bố đều được lưu vết đầy đủ.
+                        </div>
+                        @foreach (var thongBao in _danhSachThongBao.Take(3))
+                        {
+                            <div class="mb-2 pb-2" style="border-bottom:1px solid var(--line);">
+                                <div class="fw-semibold" style="font-size:12.5px; color:#152d49;">@thongBao.Title</div>
+                                <div class="muted" style="font-size:12px;">@thongBao.Message</div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+else if (_vaiTroHienTai == UserRole.GiaoVien && _duLieuCaNhan is not null)
+{
+    var cacBuoiDayCaNhan = _duLieuCaNhan.DanhSachBuoiHoc.Where(b => !b.IsExam && b.Status != SlotStatus.CancelledByEvent).ToList();
+    <div class="grid stats">
+        <div class="mcard stat"><div><div class="label">Lớp phụ trách</div><strong>@cacBuoiDayCaNhan.Select(b => b.ClassGroupId).Distinct().Count()</strong></div><div class="staticon">♙</div></div>
+        <div class="mcard stat"><div><div class="label">Môn giảng dạy</div><strong>@_duLieuCaNhan.DanhSachPhanCong.Select(pc => pc.SubjectId).Distinct().Count()</strong></div><div class="staticon">▤</div></div>
+        <div class="mcard stat"><div><div class="label">Số buổi dạy cả năm</div><strong>@cacBuoiDayCaNhan.Count</strong></div><div class="staticon">▦</div></div>
+        <div class="mcard stat"><div><div class="label">Tổng số tiết dạy</div><strong>@cacBuoiDayCaNhan.Sum(b => b.PeriodCount)</strong></div><div class="staticon">◷</div></div>
+    </div>
+    <div class="notice mb-3">Chế độ bảo mật cá nhân: Bạn chỉ xem được dữ liệu giảng dạy và thông báo thuộc về cá nhân mình.</div>
+}
+else if (_vaiTroHienTai == UserRole.SinhVien && _duLieuCaNhan is not null)
+{
+    var cacBuoiHocCuaLop = _duLieuCaNhan.DanhSachBuoiHoc.Where(b => !b.IsExam && b.Status != SlotStatus.CancelledByEvent).ToList();
+    var soBuoiThiCuaLop = _duLieuCaNhan.DanhSachBuoiHoc.Count(b => b.IsExam && b.Status != SlotStatus.CancelledByEvent);
+    <div class="grid stats">
+        <div class="mcard stat"><div><div class="label">Lớp của bạn</div><strong style="font-size:20px;">@(_duLieuCaNhan.LopDangXem?.Code ?? "—")</strong></div><div class="staticon">♙</div></div>
+        <div class="mcard stat"><div><div class="label">Môn học cả năm</div><strong>@_duLieuCaNhan.DanhSachPhanCong.Count</strong></div><div class="staticon">▤</div></div>
+        <div class="mcard stat"><div><div class="label">Buổi học &amp; Buổi thi</div><strong>@cacBuoiHocCuaLop.Count</strong><div class="sub">@soBuoiThiCuaLop lịch thi kết thúc</div></div><div class="staticon">▦</div></div>
+        <div class="mcard stat"><div><div class="label">Tổng số tiết học</div><strong>@cacBuoiHocCuaLop.Sum(b => b.PeriodCount)</strong></div><div class="staticon">◷</div></div>
+    </div>
+    <div class="notice mb-3">Chế độ sinh viên: Bạn được xem đầy đủ Thời khóa biểu học chính khóa kết hợp Lịch thi và thông báo của lớp @(_duLieuCaNhan.LopDangXem?.Code).</div>
+}
+
+@if (_vaiTroHienTai == UserRole.GiaoVien || _vaiTroHienTai == UserRole.SinhVien)
+{
+    <div class="mcard">
+        <div class="cardhead">
+            <h3>Thông báo liên quan</h3>
+            <a href="/profile" class="mbtn small">Xem tất cả</a>
+        </div>
+        <div class="cardbody">
+            @if (_danhSachThongBao.Count == 0)
+            {
+                <div class="muted">Chưa có thông báo nào.</div>
+            }
+            else
+            {
+                @foreach (var thongBao in _danhSachThongBao.Take(5))
+                {
+                    <div class="mb-2 pb-2" style="border-bottom:1px solid var(--line);">
+                        <div class="d-flex justify-content-between">
+                            <strong>@thongBao.Title</strong>
+                            <span class="muted" style="font-size:12px;">@thongBao.CreatedAt.ToLocalTime().ToString("dd/MM HH:mm")</span>
+                        </div>
+                        <div class="muted" style="font-size:13px;">@thongBao.Message</div>
+                    </div>
+                }
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? TrangThaiXacThucTask { get; set; }
+
+    private UserRole _vaiTroHienTai = UserRole.SinhVien;
+    private AcademicTerm? _namHocHienTai;
+    private ThongKeTongQuan? _thongKeTongQuan;
+    private DuLieuThoiKhoaBieuNam? _duLieuCaNhan;
+    private List<SystemNotification> _danhSachThongBao = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (maNguoiDung, vaiTro, _, maGiaoVien, maLopHoc) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        _vaiTroHienTai = vaiTro;
+        _namHocHienTai = await DichVuDanhMuc.LayNamHocHienHanhAsync();
+
+        if (_namHocHienTai is not null)
+        {
+            if (vaiTro == UserRole.Admin)
+            {
+                _thongKeTongQuan = await DichVuTraCuu.LayThongKeTongQuanAsync(_namHocHienTai.Id);
+            }
+            else if (vaiTro == UserRole.GiaoVien && maGiaoVien.HasValue)
+            {
+                _duLieuCaNhan = await DichVuTraCuu.LayDuLieuThoiKhoaBieuNamAsync(_namHocHienTai.Id, maGiaoVien: maGiaoVien.Value, baoGomLichThi: false);
+            }
+            else if (vaiTro == UserRole.SinhVien && maLopHoc.HasValue)
+            {
+                _duLieuCaNhan = await DichVuTraCuu.LayDuLieuThoiKhoaBieuNamAsync(_namHocHienTai.Id, maLopHoc: maLopHoc.Value, baoGomLichThi: true);
+            }
+        }
+
+        _danhSachThongBao = await DichVuQuyTrinh.LayThongBaoChoNguoiDungAsync(new AppUser
+        {
+            Id = maNguoiDung,
+            Role = vaiTro,
+            ClassGroupId = maLopHoc
+        });
+    }
+}

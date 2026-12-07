@@ -1,0 +1,136 @@
+@page "/profile"
+@attribute [Authorize]
+@inject DichVuXacThucTaiKhoan DichVuXacThuc
+@inject DichVuQuyTrinhThoiKhoaBieu DichVuQuyTrinh
+
+<PageTitle>Hồ sơ cá nhân &amp; Thông báo</PageTitle>
+
+<div class="pagehead">
+    <div>
+        <h1>Thông tin cá nhân &amp; Thông báo</h1>
+        <p>Cập nhật thông tin liên hệ, đổi mật khẩu và theo dõi các thông báo lịch học / lịch điều chỉnh.</p>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_thongBaoTrangThai))
+{
+    <div class="notice @(_thaoTacThanhCong ? "good" : "bad") mb-3">@_thongBaoTrangThai</div>
+}
+
+<div class="grid two">
+    <div class="grid">
+        <div class="mcard">
+            <div class="cardhead"><h3>Hồ sơ tài khoản</h3></div>
+            <div class="cardbody">
+                @if (_taiKhoanHienTai is not null)
+                {
+                    <div class="mb-3">
+                        Tên đăng nhập: <b>@_taiKhoanHienTai.Username</b> ·
+                        <span class="tag blue">@_taiKhoanHienTai.Role.ToLabel()</span>
+                    </div>
+                    <div class="formgrid">
+                        <div class="field full"><label>Họ và tên</label><input @bind="_hoTen" /></div>
+                        <div class="field"><label>Email</label><input @bind="_email" /></div>
+                        <div class="field"><label>Số điện thoại</label><input @bind="_soDienThoai" /></div>
+                    </div>
+                    <button class="mbtn primary mt-3" @onclick="CapNhatHoSoAsync">Cập nhật hồ sơ</button>
+                }
+            </div>
+        </div>
+
+        <div class="mcard">
+            <div class="cardhead"><h3>Đổi mật khẩu</h3></div>
+            <div class="cardbody">
+                <div class="formgrid">
+                    <div class="field"><label>Mật khẩu hiện tại</label><input type="password" @bind="_matKhauCu" /></div>
+                    <div class="field"><label>Mật khẩu mới</label><input type="password" @bind="_matKhauMoi" /></div>
+                </div>
+                <button class="mbtn dark mt-3" @onclick="DoiMatKhauAsync">Đổi mật khẩu</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="mcard">
+        <div class="cardhead"><h3>Trung tâm Thông báo</h3><span class="tag blue">@_danhSachThongBao.Count thông báo</span></div>
+        <div class="cardbody">
+            @if (_danhSachThongBao.Count == 0)
+            {
+                <div class="muted">Chưa có thông báo nào.</div>
+            }
+            else
+            {
+                @foreach (var thongBao in _danhSachThongBao)
+                {
+                    <div class="notice @(thongBao.IsRead ? "" : "good") mb-2 d-flex justify-content-between align-items-start gap-2">
+                        <div>
+                            <div class="fw-bold">@thongBao.Title</div>
+                            <div>@thongBao.Message</div>
+                            <div class="muted" style="font-size:11px;">@thongBao.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</div>
+                        </div>
+                        @if (!thongBao.IsRead)
+                        {
+                            <button class="mbtn small" @onclick="() => DanhDauDaDocAsync(thongBao.Id)">Đã đọc</button>
+                        }
+                    </div>
+                }
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? TrangThaiXacThucTask { get; set; }
+
+    private AppUser? _taiKhoanHienTai;
+    private string _hoTen = string.Empty;
+    private string _email = string.Empty;
+    private string _soDienThoai = string.Empty;
+    private string _matKhauCu = string.Empty;
+    private string _matKhauMoi = string.Empty;
+    private List<SystemNotification> _danhSachThongBao = new();
+    private string _thongBaoTrangThai = string.Empty;
+    private bool _thaoTacThanhCong;
+
+    protected override async Task OnInitializedAsync() => await TaiDuLieuAsync();
+
+    private async Task TaiDuLieuAsync()
+    {
+        var (maNguoiDung, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        _taiKhoanHienTai = await DichVuXacThuc.LayTaiKhoanTheoMaAsync(maNguoiDung);
+        if (_taiKhoanHienTai is not null)
+        {
+            _hoTen = _taiKhoanHienTai.FullName;
+            _email = _taiKhoanHienTai.Email;
+            _soDienThoai = _taiKhoanHienTai.Phone;
+            _danhSachThongBao = await DichVuQuyTrinh.LayThongBaoChoNguoiDungAsync(_taiKhoanHienTai);
+        }
+    }
+
+    private async Task CapNhatHoSoAsync()
+    {
+        if (_taiKhoanHienTai is null) return;
+        var ketQua = await DichVuXacThuc.CapNhatHoSoCaNhanAsync(_taiKhoanHienTai.Id, _hoTen, _email, _soDienThoai);
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        await TaiDuLieuAsync();
+    }
+
+    private async Task DoiMatKhauAsync()
+    {
+        if (_taiKhoanHienTai is null) return;
+        var ketQua = await DichVuXacThuc.DoiMatKhauAsync(_taiKhoanHienTai.Id, _matKhauCu, _matKhauMoi);
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        if (ketQua.ThanhCong)
+        {
+            _matKhauCu = string.Empty;
+            _matKhauMoi = string.Empty;
+        }
+    }
+
+    private async Task DanhDauDaDocAsync(int maThongBao)
+    {
+        await DichVuQuyTrinh.DanhDauDaDocThongBaoAsync(maThongBao);
+        await TaiDuLieuAsync();
+    }
+}
