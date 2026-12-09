@@ -3,46 +3,66 @@
 
 <PageTitle>Đăng nhập - Hệ thống Quản lý Đào tạo</PageTitle>
 
-<div class="min-vh-100 d-flex align-items-center justify-content-center p-3"
-     style="background: linear-gradient(135deg, #102b4e 0%, #173d68 55%, #2376c9 100%);">
-    <div class="mcard" style="width: 100%; max-width: 490px; padding: 32px;">
-        <div class="d-flex align-items-center gap-3 mb-4">
-            <img src="/images/logo-hvannd.jpg" alt="Logo Học viện An ninh nhân dân" class="login-logo" />
-            <div>
-                <h4 class="fw-bold mb-0" style="color:#152d49;">HỆ THỐNG QUẢN LÝ ĐÀO TẠO</h4>
-                <div class="muted" style="font-size:12.5px;">Học viện An ninh nhân dân · Xếp TKB tự động 52 tuần</div>
-            </div>
-        </div>
-
-        @if (!string.IsNullOrEmpty(ThongBaoLoi))
-        {
-            <div class="notice bad mb-3">@ThongBaoLoi</div>
-        }
-
-        <form method="post" action="/auth/login">
-            <div class="field mb-3">
-                <label>Tên đăng nhập *</label>
-                <input type="text" name="username" value="@_tenDangNhap" required placeholder="Nhập tên đăng nhập..." />
-            </div>
-            <div class="field mb-3">
-                <label>Mật khẩu *</label>
-                <input type="password" name="password" value="@_matKhau" required placeholder="Nhập mật khẩu..." />
-            </div>
-            <button type="submit" class="mbtn primary w-100 justify-content-center" style="padding:10px;">
-                Đăng nhập hệ thống
-            </button>
-        </form>
-
-        <hr style="border:0; border-top:1px solid var(--line); margin:20px 0 14px;" />
-        <div class="muted mb-2" style="font-size:12px; font-weight:600;">
-            Tài khoản mẫu theo 3 vai trò (mật khẩu: <code>123456</code>):
-        </div>
-        <div class="actions">
-            <button type="button" class="mbtn small primary" @onclick='() => DienTaiKhoanMau("admin")'>Quản trị &amp; Phòng ĐT (admin)</button>
-            <button type="button" class="mbtn small" @onclick='() => DienTaiKhoanMau("gv01")'>Giáo viên (gv01..gv30)</button>
-            <button type="button" class="mbtn small" @onclick='() => DienTaiKhoanMau("sv01")'>Sinh viên (sv01..sv06)</button>
-        </div>
+<div class="lg-page">
+    <div class="lg-bg" aria-hidden="true">
+        <span class="lg-blob lg-blob-1"></span>
+        <span class="lg-blob lg-blob-2"></span>
+        <span class="lg-blob lg-blob-3"></span>
+        <span class="lg-grid"></span>
     </div>
+
+    <div class="lg-wrap">
+        <section class="lg-brand">
+            <img src="/images/logo-hvannd.png" alt="Logo Học viện An ninh nhân dân" class="lg-brand-logo" />
+            <div class="lg-eyebrow">HỌC VIỆN AN NINH NHÂN DÂN</div>
+            <h1 class="lg-title">Hệ thống Quản lý Đào tạo<br />&amp; Xếp Thời khóa biểu</h1>
+        </section>
+
+        <section class="lg-card">
+            <div class="lg-card-head">
+                <h2>Đăng nhập</h2>
+                <p>Vui lòng nhập thông tin tài khoản để tiếp tục</p>
+            </div>
+
+            @if (!string.IsNullOrEmpty(ThongBaoLoi))
+            {
+                <div class="notice bad mb-3">@ThongBaoLoi</div>
+            }
+
+            <form method="post" action="/auth/login">
+                <div class="lg-field">
+                    <label for="lg-user">Tên đăng nhập</label>
+                    <div class="lg-input">
+                        <span class="lg-input-ico">👤</span>
+                        <input id="lg-user" type="text" name="username" value="@_tenDangNhap" required autocomplete="username" placeholder="Nhập tên đăng nhập..." />
+                    </div>
+                </div>
+                <div class="lg-field">
+                    <label for="lg-pass">Mật khẩu</label>
+                    <div class="lg-input">
+                        <span class="lg-input-ico">🔒</span>
+                        <input id="lg-pass" type="password" name="password" value="@_matKhau" required autocomplete="current-password" placeholder="Nhập mật khẩu..." />
+                    </div>
+                </div>
+                <button type="submit" class="lg-submit">Đăng nhập hệ thống</button>
+            </form>
+
+            <div class="lg-divider"><span>Tài khoản mẫu · mật khẩu <code>123456</code></span></div>
+            <div class="lg-demo">
+                <button type="button" class="lg-chip @(_tenDangNhap == "admin" ? "on" : "")" @onclick='() => DienTaiKhoanMau("admin")'>
+                    <b>Quản trị</b><small>admin</small>
+                </button>
+                <button type="button" class="lg-chip @(_tenDangNhap == "gv01" ? "on" : "")" @onclick='() => DienTaiKhoanMau("gv01")'>
+                    <b>Giáo viên</b><small>gv01 – gv30</small>
+                </button>
+                <button type="button" class="lg-chip @(_tenDangNhap == "sv01" ? "on" : "")" @onclick='() => DienTaiKhoanMau("sv01")'>
+                    <b>Sinh viên</b><small>sv01 – sv06</small>
+                </button>
+            </div>
+        </section>
+    </div>
+
+    <div class="lg-foot">© Học viện An ninh nhân dân · Hệ thống Quản lý Đào tạo &amp; Xếp lịch học</div>
 </div>
 
 @code {
