@@ -19,6 +19,7 @@ public static class KhoiTaoDuLieuMau
         await using var csdl = await nhaMayDb.CreateDbContextAsync();
 
         await csdl.Database.EnsureCreatedAsync();
+        await csdl.Database.ExecuteSqlRawAsync(NangCapLich.Sql.Replace("{", "{{").Replace("}", "}}"));
         await DamBaoDoiTuongSqlServerAsync(csdl);
 
         if (await csdl.Users.AnyAsync()) return;
@@ -313,7 +314,7 @@ public static class KhoiTaoDuLieuMau
         var ketQuaXepLich = await dichVuXepLich.XepLichTuDongCaNamAsync(
             namHoc2026.Id,
             taiKhoanAdmin.Id,
-            "Lịch giảng dạy Năm học 2026-2027 (Chính thức)");
+            "Lịch giảng dạy Năm học 2026-2027 (Chính thức)", kemThi: true);
 
         if (ketQuaXepLich.ThanhCong && ketQuaXepLich.PhienBanLich is not null)
         {
@@ -333,21 +334,21 @@ public static class KhoiTaoDuLieuMau
                 anhChuKyMau,
                 taiKhoanAdmin.FullName,
                 "TL. GIÁM ĐỐC / TRƯỞNG PHÒNG QLĐT");
-            await dichVuXepLich.XepLichThiTuDongChoLopAsync(namHoc2026.Id, maLopHoc: null, taiKhoanAdmin.Id);
+
         }
     }
 
     /// <summary>
-    /// Nạp các đối tượng SQL Server (4 View, 5 Stored Procedure, 2 Trigger) từ tệp Database/02_Views_Procedures_Triggers.sql.
+    /// Nạp các đối tượng SQL Server (4 View, 5 Stored Procedure, 2 Trigger) từ tệp Database/02_TaoView_ThuTuc_Trigger.sql.
     /// Sử dụng DbCommand trực tiếp (không dùng ExecuteSqlRawAsync) để tránh lỗi System.FormatException khi SQL có dấu ngoặc nhọn JSON {}.
     /// </summary>
     private static async Task DamBaoDoiTuongSqlServerAsync(UngDungDbContext csdl)
     {
         var danhSachDuongDanThu = new[]
         {
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Database", "02_Views_Procedures_Triggers.sql")),
-            Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "..", "Database", "02_Views_Procedures_Triggers.sql")),
-            @"C:\Users\MSI\Desktop\BIG EXERCISE\Database\02_Views_Procedures_Triggers.sql"
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Database", "02_TaoView_ThuTuc_Trigger.sql")),
+            Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "..", "Database", "02_TaoView_ThuTuc_Trigger.sql")),
+            @"C:\Users\MSI\Desktop\BIG EXERCISE\Database\02_TaoView_ThuTuc_Trigger.sql"
         };
 
         var duongDanScript = danhSachDuongDanThu.FirstOrDefault(File.Exists);

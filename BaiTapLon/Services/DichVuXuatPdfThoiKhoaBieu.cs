@@ -25,11 +25,13 @@ public class DichVuXuatPdfThoiKhoaBieu
         int? maPhongHoc = null,
         int? maMonHoc = null,
         bool chiLayLichBu = false,
-        bool baoGomLichThi = true)
+        bool baoGomLichThi = true,
+        int? maPhienBanCuThe = null)
     {
         var duLieu = await _dichVuTraCuu.LayDuLieuThoiKhoaBieuNamAsync(
-            maNamHoc, maLopHoc, maGiaoVien, maPhongHoc, maMonHoc, chiLayLichBu, baoGomLichThi: baoGomLichThi);
+            maNamHoc, maLopHoc, maGiaoVien, maPhongHoc, maMonHoc, chiLayLichBu, maPhienBanCuThe: maPhienBanCuThe, baoGomLichThi: baoGomLichThi);
 
+        duLieu.DanhSachBuoiHoc.RemoveAll(x => x.Status == SlotStatus.CancelledByEvent);
         bool cheDoGiaoVien = duLieu.GiaoVienDangXem is not null && duLieu.LopDangXem is null;
         var ngayBatDau = duLieu.NamHoc?.StartDate ?? new DateTime(2026, 8, 3);
         int tongSoTuan = Math.Max(52, duLieu.NamHoc?.TotalWeeks ?? 52);
@@ -63,7 +65,7 @@ public class DichVuXuatPdfThoiKhoaBieu
         var danhSachOCaHoc = new (int Thu, int Ca)[]
         {
             (2,1),(2,2),(2,3),(2,4), (3,1),(3,2),(3,3),(3,4), (4,1),(4,2),(4,3),(4,4),
-            (5,1),(5,2),(5,3),(5,4), (6,1),(6,2),(6,3),(6,4), (7,1),(7,2)
+            (5,1),(5,2),(5,3),(5,4), (6,1),(6,2),(6,3),(6,4), (7,1),(7,2),(7,3),(7,4)
         };
 
         var taiLieuPdf = Document.Create(boKhung =>
@@ -240,7 +242,7 @@ public class DichVuXuatPdfThoiKhoaBieu
                         {
                             cot.ConstantColumn(20);
                             cot.ConstantColumn(50);
-                            for (int o = 0; o < 22; o++)
+                            for (int o = 0; o < 24; o++)
                                 cot.RelativeColumn(1);
                         });
 
@@ -255,7 +257,7 @@ public class DichVuXuatPdfThoiKhoaBieu
                             h.Cell().ColumnSpan(4).Element(OHeader).Text("Thứ 4").Bold().FontSize(6.5f);
                             h.Cell().ColumnSpan(4).Element(OHeader).Text("Thứ 5").Bold().FontSize(6.5f);
                             h.Cell().ColumnSpan(4).Element(OHeader).Text("Thứ 6").Bold().FontSize(6.5f);
-                            h.Cell().ColumnSpan(2).Element(OHeader).Text("Thứ 7").Bold().FontSize(6.5f);
+                            h.Cell().ColumnSpan(4).Element(OHeader).Text("Thứ 7").Bold().FontSize(6.5f);
 
                             for (int thu = 2; thu <= 6; thu++)
                             {
@@ -266,6 +268,8 @@ public class DichVuXuatPdfThoiKhoaBieu
                             }
                             h.Cell().Element(OHeader).Text("S1").Bold().FontSize(6f);
                             h.Cell().Element(OHeader).Text("S2").Bold().FontSize(6f);
+                            h.Cell().Element(OHeader).Text("C1").Bold().FontSize(6f);
+                            h.Cell().Element(OHeader).Text("C2").Bold().FontSize(6f);
                         });
 
                         for (int soTuan = 1; soTuan <= tongSoTuan; soTuan++)
@@ -279,7 +283,7 @@ public class DichVuXuatPdfThoiKhoaBieu
 
                             if (nghiCaTuan is not null)
                             {
-                                bangLich.Cell().ColumnSpan(22).Border(0.5f).BorderColor("#475569").Background("#F1F5F9")
+                                bangLich.Cell().ColumnSpan(24).Border(0.5f).BorderColor("#475569").Background("#F1F5F9")
                                     .Padding(1.5f).AlignCenter().AlignMiddle()
                                     .Text(nghiCaTuan.Title).Italic().Bold().FontSize(6.5f);
                                 continue;
@@ -306,10 +310,6 @@ public class DichVuXuatPdfThoiKhoaBieu
                                 }
 
                                 var buoiChinh = buoiTrongO[0];
-                                string mauNen = buoiChinh.Status == SlotStatus.CancelledByEvent
-                                    ? "#FEE2E2"
-                                    : (buoiChinh.IsMakeup ? "#DCFCE7" : (buoiChinh.IsExam ? "#FEF9C3" : "#FFFFFF"));
-
                                 var noiDung = buoiChinh.IsExam
                                     ? $"Thi {buoiChinh.Subject?.ShortCode}"
                                     : $"{buoiChinh.Subject?.ShortCode} {buoiChinh.PeriodCount}t";
@@ -320,7 +320,7 @@ public class DichVuXuatPdfThoiKhoaBieu
                                 if (buoiTrongO.Count > 1)
                                     noiDung += $" (+{buoiTrongO.Count - 1})";
 
-                                var oCell = bangLich.Cell().Border(0.5f).BorderColor("#475569").Background(mauNen)
+                                var oCell = bangLich.Cell().Border(0.5f).BorderColor("#475569")
                                     .Padding(1f).AlignCenter().AlignMiddle();
 
                                 var vanBan = oCell.Text(noiDung).FontSize(5.5f);
@@ -390,7 +390,7 @@ public class DichVuXuatPdfThoiKhoaBieu
                         {
                             ghiChu.Item().Text("Ghi chú:").Bold().Italic().FontSize(7.5f);
                             ghiChu.Item().Text("- Cán bộ quản lý đào tạo: Phòng QLĐT.").FontSize(7);
-                            ghiChu.Item().Text("- Ô nền vàng: Thi kết thúc | Nền xanh lá: Học bù | Nền đỏ gạch: Hoãn.").FontSize(7);
+                            ghiChu.Item().Text("Lịch học và thi theo phiên bản đã công bố.").FontSize(7);
                         });
 
                         chanTrang.RelativeItem(1).Table(bangGio =>

@@ -24,6 +24,13 @@ public class BaoCaoXungDot
 /// </summary>
 public class BoiCanhXepLich
 {
+    public List<RoomClosure> RoomClosures { get; init; } = new();
+    public bool PhongBiKhoa(int room, int week, int day, int period, int count)
+    {
+        var date = NamHoc.StartDate.Date.AddDays((week - 1) * 7 + day - 2);
+        return RoomClosures.Any(x => x.RoomId == room && x.FromDate <= date && x.ToDate >= date
+            && x.FromPeriod < period + count && x.ToPeriod >= period);
+    }
     public required AcademicTerm NamHoc { get; init; }
     public required ScheduleConfig CauHinhLich { get; init; }
     public required Dictionary<int, ClassGroup> DanhMucLop { get; init; }
@@ -40,6 +47,21 @@ public class BoiCanhXepLich
 /// </summary>
 public class BoKiemTraXungDotLich
 {
+    /// <summary>Kiểm tra một lịch bận giáo viên có trùng với buổi học theo ngày cụ thể (nếu có) hoặc thứ lặp hằng tuần hay không.</summary>
+    public static bool KhopLichBan(TeacherUnavailability lb, AcademicTerm namHoc, int soTuan, int thu, int tietBatDau, int soTiet)
+    {
+        if (lb.SpecificDate.HasValue)
+        {
+            var ngayBuoi = namHoc.StartDate.Date.AddDays((soTuan - 1) * 7 + (thu - 2));
+            if (ngayBuoi != lb.SpecificDate.Value.Date) return false;
+        }
+        else if (lb.DayOfWeek != thu)
+        {
+            return false;
+        }
+        return KiemTraTrungKhoangTiet(tietBatDau, soTiet, lb.StartPeriod, lb.EndPeriod - lb.StartPeriod + 1);
+    }
+
     /// <summary>Kiểm tra 2 khoảng tiết trong cùng một ngày có giao nhau hay không.</summary>
     public static bool KiemTraTrungKhoangTiet(int tietBatDauA, int soTietA, int tietBatDauB, int soTietB)
     {
@@ -85,6 +107,9 @@ public class BoKiemTraXungDotLich
         var baoCao = new BaoCaoXungDot();
         var cauHinh = boiCanh.CauHinhLich;
 
+        if (boiCanh.PhongBiKhoa(buoiUngVien.RoomId, buoiUngVien.WeekNumber, buoiUngVien.DayOfWeek, buoiUngVien.StartPeriod, buoiUngVien.PeriodCount))
+            baoCao.DanhSachXungDotCung.Add(new("BR03", "Phòng đã khóa trong khoảng tiết này.", buoiUngVien.Id));
+
         // BR07: Kiểm tra phạm vi tuần, buổi sáng/chiều, lịch nghỉ và khung ngày cho phép
         if (buoiUngVien.WeekNumber < 1 || buoiUngVien.WeekNumber > Math.Max(52, boiCanh.NamHoc.TotalWeeks))
         {
@@ -100,7 +125,7 @@ public class BoKiemTraXungDotLich
             ));
         }
 
-        if (!laLichHocBu && KiemTraBiChanBoiLichNghi(buoiUngVien.WeekNumber, buoiUngVien.DayOfWeek, buoiUngVien.StartPeriod, buoiUngVien.PeriodCount, boiCanh, out var tenNgayNghi))
+        if (KiemTraBiChanBoiLichNghi(buoiUngVien.WeekNumber, buoiUngVien.DayOfWeek, buoiUngVien.StartPeriod, buoiUngVien.PeriodCount, boiCanh, out var tenNgayNghi))
         {
             baoCao.DanhSachXungDotCung.Add(new VanDeXungDot(
                 "BR07",
@@ -196,15 +221,17 @@ public class BoKiemTraXungDotLich
         var lichBanTrung = boiCanh.DanhSachLichBan.FirstOrDefault(lb =>
             lb.TeacherId == buoiUngVien.TeacherId &&
             lb.IsApproved &&
-            lb.DayOfWeek == buoiUngVien.DayOfWeek &&
-            KiemTraTrungKhoangTiet(buoiUngVien.StartPeriod, buoiUngVien.PeriodCount, lb.StartPeriod, lb.EndPeriod - lb.StartPeriod + 1));
+            KhopLichBan(lb, boiCanh.NamHoc, buoiUngVien.WeekNumber, buoiUngVien.DayOfWeek, buoiUngVien.StartPeriod, buoiUngVien.PeriodCount));
 
         if (lichBanTrung is not null)
         {
             var tenGiaoVien = boiCanh.DanhMucGiaoVien.TryGetValue(buoiUngVien.TeacherId, out var gv) ? gv.FullName : $"GV#{buoiUngVien.TeacherId}";
+            var moc = lichBanTrung.SpecificDate.HasValue
+                ? $"ngày {lichBanTrung.SpecificDate.Value:dd/MM/yyyy}"
+                : HienThiNhanTiengViet.LayTenThu(lichBanTrung.DayOfWeek);
             baoCao.DanhSachXungDotCung.Add(new VanDeXungDot(
                 "BR06",
-                $"Giáo viên {tenGiaoVien} đã báo bận {HienThiNhanTiengViet.LayTenThu(lichBanTrung.DayOfWeek)} (tiết {lichBanTrung.StartPeriod}–{lichBanTrung.EndPeriod}): {lichBanTrung.Reason}.",
+                $"Giáo viên {tenGiaoVien} đã báo bận {moc} (tiết {lichBanTrung.StartPeriod}–{lichBanTrung.EndPeriod}): {lichBanTrung.Reason}.",
                 buoiUngVien.Id
             ));
         }

@@ -35,8 +35,8 @@ public class DuLieuThoiKhoaBieuNam
 public record DongThongKeLop(string MaLop, string TenLop, int TongTietKeHoach, int SoTietChinhKhoa, int SoTietBiHoan, int SoTietHocBu, int SoBuoiThi);
 public record DongThongKeGiaoVien(string MaGiaoVien, string HoTen, string TenKhoa, int SoTietChinhKhoa, int SoTietHocBu, int TongTietHieuLuc, string TomTatQuyMo);
 public record DongThongKePhongHoc(string MaPhong, string TenPhong, string LoaiPhong, int SucChua, int SoTietSuDung, int KhungTietNam, double TyLeSuDungPhanTram);
-public record DongBaoCaoHocBu(string TenSuKien, string MaLop, string TenMonHoc, string TenGiaoVien, string LichGoc, string LichHocBu, string MaPhong, bool LaThuBay, string TrangThai);
-public record DongBaoCaoDieuChinh(DateTime ThoiGian, string HanhDong, string LyDo, string NguoiThucHien, string NguoiPheDuyet, string GiaTriCu, string GiaTriMoi);
+public record DongBaoCaoHocBu(string TenSuKien, string MaLop, string TenMonHoc, string TenGiaoVien, string LichGoc, string LichHocBu, string MaPhong, bool LaThuBay, string TrangThai, int Id = 0);
+public record DongBaoCaoDieuChinh(DateTime ThoiGian, string HanhDong, string LyDo, string NguoiThucHien, string NguoiPheDuyet, string GiaTriCu, string GiaTriMoi, int Id = 0);
 
 /// <summary>
 /// Dịch vụ tra cứu thời khóa biểu 52 tuần, tổng hợp báo cáo thống kê (7.1–7.5) và xuất tệp Excel (.xls), CSV, HTML/PDF (7.6).
@@ -168,16 +168,63 @@ public class DichVuTraCuuVaBaoCao
 
     // ==================== 7.1–7.5 BÁO CÁO THỐNG KÊ ====================
 
-    public async Task<List<DongThongKeLop>> LayThongKeTienDoLopAsync(int maNamHoc)
+    public async Task<int?> LayMaPhienBanHienThiAsync(int maNamHoc)
+    {
+        await using var csdl = await _nhaMayDb.CreateDbContextAsync();
+        var ungVien = await csdl.TimetableVersions
+            .Where(pb => pb.AcademicTermId == maNamHoc &&
+                         (pb.Status == TimetableStatus.Published ||
+                          ((pb.Status == TimetableStatus.Draft || pb.Status == TimetableStatus.Rejected) && pb.ParentVersionId == null)))
+            .Select(pb => new { pb.Id, pb.Status, pb.CreatedAt, pb.ApprovedAt, pb.SignedAt })
+            .ToListAsync();
+
+        if (ungVien.Count == 0) return null;
+
+        var ids = ungVien.Select(x => x.Id).ToList();
+        var suaGanNhat = await csdl.ScheduleChanges
+            .Where(c => ids.Contains(c.VersionId))
+            .GroupBy(c => c.VersionId)
+            .Select(g => new { VersionId = g.Key, LastAt = g.Max(c => c.CreatedAt) })
+            .ToDictionaryAsync(x => x.VersionId, x => x.LastAt);
+
+        DateTime MocMoiNhat(DateTime createdAt, DateTime? approvedAt, DateTime? signedAt, DateTime? lastEdit)
+        {
+            var m = createdAt;
+            if (approvedAt.HasValue && approvedAt.Value > m) m = approvedAt.Value;
+            if (signedAt.HasValue && signedAt.Value > m) m = signedAt.Value;
+            if (lastEdit.HasValue && lastEdit.Value > m) m = lastEdit.Value;
+            return m;
+        }
+
+        return ungVien
+            .OrderByDescending(x => MocMoiNhat(x.CreatedAt, x.ApprovedAt, x.SignedAt, suaGanNhat.TryGetValue(x.Id, out var t) ? t : null))
+            .ThenByDescending(x => x.Status == TimetableStatus.Published)
+            .ThenByDescending(x => x.Id)
+            .First().Id;
+    }
+
+    public async Task<List<ScheduleChange>> LayDanhSachDieuChinhPhienBanAsync(int maNamHoc, int? maPhienBanCuThe = null)
+    {
+        var targetId = maPhienBanCuThe ?? await LayMaPhienBanHienThiAsync(maNamHoc);
+        if (!targetId.HasValue) return new();
+        await using var csdl = await _nhaMayDb.CreateDbContextAsync();
+        return await csdl.ScheduleChanges
+            .Where(c => c.VersionId == targetId.Value)
+            .OrderByDescending(c => c.CreatedAt)
+            .Take(30)
+            .ToListAsync();
+    }
+
+    public async Task<List<DongThongKeLop>> LayThongKeTienDoLopAsync(int maNamHoc, int? maPhienBanCuThe = null)
     {
         await using var csdl = await _nhaMayDb.CreateDbContextAsync();
         var danhSachLop = await csdl.ClassGroups.OrderBy(l => l.Code).ToListAsync();
         var danhSachPhanCong = await csdl.TeachingAssignments.Where(pc => pc.AcademicTermId == maNamHoc).ToListAsync();
-        var banCongBo = await csdl.TimetableVersions
-            .Include(pb => pb.Slots)
-            .FirstOrDefaultAsync(pb => pb.AcademicTermId == maNamHoc && pb.Status == TimetableStatus.Published);
+        var banHienThi = maPhienBanCuThe.HasValue
+            ? await csdl.TimetableVersions.Include(pb => pb.Slots).FirstOrDefaultAsync(pb => pb.Id == maPhienBanCuThe.Value)
+            : await csdl.TimetableVersions.Include(pb => pb.Slots).FirstOrDefaultAsync(pb => pb.AcademicTermId == maNamHoc && pb.Status == TimetableStatus.Published);
 
-        var cacBuoi = banCongBo?.Slots ?? new List<ScheduleSlot>();
+        var cacBuoi = banHienThi?.Slots ?? new List<ScheduleSlot>();
 
         return danhSachLop.Select(lop =>
         {
@@ -191,15 +238,15 @@ public class DichVuTraCuuVaBaoCao
         }).ToList();
     }
 
-    public async Task<List<DongThongKeGiaoVien>> LayThongKeTaiGiaoVienAsync(int maNamHoc)
+    public async Task<List<DongThongKeGiaoVien>> LayThongKeTaiGiaoVienAsync(int maNamHoc, int? maPhienBanCuThe = null)
     {
         await using var csdl = await _nhaMayDb.CreateDbContextAsync();
         var danhSachGv = await csdl.Teachers.Include(gv => gv.Department).OrderBy(gv => gv.Code).ToListAsync();
-        var banCongBo = await csdl.TimetableVersions
-            .Include(pb => pb.Slots)
-            .FirstOrDefaultAsync(pb => pb.AcademicTermId == maNamHoc && pb.Status == TimetableStatus.Published);
+        var banHienThi = maPhienBanCuThe.HasValue
+            ? await csdl.TimetableVersions.Include(pb => pb.Slots).FirstOrDefaultAsync(pb => pb.Id == maPhienBanCuThe.Value)
+            : await csdl.TimetableVersions.Include(pb => pb.Slots).FirstOrDefaultAsync(pb => pb.AcademicTermId == maNamHoc && pb.Status == TimetableStatus.Published);
 
-        var cacBuoi = banCongBo?.Slots ?? new List<ScheduleSlot>();
+        var cacBuoi = banHienThi?.Slots ?? new List<ScheduleSlot>();
 
         return danhSachGv.Select(gv =>
         {
@@ -220,17 +267,17 @@ public class DichVuTraCuuVaBaoCao
         }).ToList();
     }
 
-    public async Task<List<DongThongKePhongHoc>> LayThongKeSuDungPhongAsync(int maNamHoc)
+    public async Task<List<DongThongKePhongHoc>> LayThongKeSuDungPhongAsync(int maNamHoc, int? maPhienBanCuThe = null)
     {
         await using var csdl = await _nhaMayDb.CreateDbContextAsync();
         var danhSachPhong = await csdl.Rooms.OrderBy(p => p.Code).ToListAsync();
         var cauHinh = await csdl.ScheduleConfigs.FirstOrDefaultAsync(c => c.AcademicTermId == maNamHoc)
                       ?? new ScheduleConfig { AcademicTermId = maNamHoc };
-        var banCongBo = await csdl.TimetableVersions
-            .Include(pb => pb.Slots)
-            .FirstOrDefaultAsync(pb => pb.AcademicTermId == maNamHoc && pb.Status == TimetableStatus.Published);
+        var banHienThi = maPhienBanCuThe.HasValue
+            ? await csdl.TimetableVersions.Include(pb => pb.Slots).FirstOrDefaultAsync(pb => pb.Id == maPhienBanCuThe.Value)
+            : await csdl.TimetableVersions.Include(pb => pb.Slots).FirstOrDefaultAsync(pb => pb.AcademicTermId == maNamHoc && pb.Status == TimetableStatus.Published);
 
-        var cacBuoi = banCongBo?.Slots.Where(b => b.Status != SlotStatus.CancelledByEvent).ToList() ?? new();
+        var cacBuoi = banHienThi?.Slots.Where(b => b.Status != SlotStatus.CancelledByEvent).ToList() ?? new();
         int soNgayTrongTuan = DichVuDaoTaoVaRangBuoc.TachDanhSachThu(cauHinh.AllowedRegularDays).Count;
         int soTuanThucHoc = 38;
         int khungTietCaNam = Math.Max(1, soTuanThucHoc * soNgayTrongTuan * (cauHinh.MorningPeriods + cauHinh.AfternoonPeriods));
@@ -269,7 +316,8 @@ public class DichVuTraCuuVaBaoCao
                 $"Tuần {dx.ProposedWeekNumber}, {HienThiNhanTiengViet.LayTenThu(dx.ProposedDayOfWeek)} ({HienThiNhanTiengViet.LayNhanCaHoc(dx.ProposedSessionBlock)})",
                 dx.ProposedRoom?.Code ?? "",
                 dx.IsSaturday,
-                dx.Status.ToLabel()
+                dx.Status.ToLabel(),
+                dx.Id
             );
         }).ToList();
     }
@@ -290,7 +338,8 @@ public class DichVuTraCuuVaBaoCao
             log.PerformedByName,
             log.ApprovedByName ?? "-",
             log.OldValueJson,
-            log.NewValueJson
+            log.NewValueJson,
+            log.Id
         )).ToList();
     }
 
@@ -303,9 +352,11 @@ public class DichVuTraCuuVaBaoCao
         int? maPhongHoc = null,
         int? maMonHoc = null,
         bool chiLayLichBu = false,
-        bool baoGomLichThi = true)
+        bool baoGomLichThi = true,
+        int? maPhienBanCuThe = null)
     {
-        var duLieu = await LayDuLieuThoiKhoaBieuNamAsync(maNamHoc, maLopHoc, maGiaoVien, maPhongHoc, maMonHoc, chiLayLichBu, baoGomLichThi: baoGomLichThi);
+        var duLieu = await LayDuLieuThoiKhoaBieuNamAsync(maNamHoc, maLopHoc, maGiaoVien, maPhongHoc, maMonHoc, chiLayLichBu, maPhienBanCuThe: maPhienBanCuThe, baoGomLichThi: baoGomLichThi);
+        duLieu.DanhSachBuoiHoc.RemoveAll(x=>x.Status==SlotStatus.CancelledByEvent);
         var ngayBatDau = duLieu.NamHoc?.StartDate ?? new DateTime(2026, 8, 3);
         var boGhepChuoi = new StringBuilder();
 
@@ -334,15 +385,106 @@ public class DichVuTraCuuVaBaoCao
     }
 
     /// <summary>
+    /// Xuất lịch học và lịch thi dạng chuẩn RFC 5545 (.ics) để đồng bộ vào Google Calendar, Outlook, Apple Calendar.
+    /// </summary>
+    public async Task<byte[]> XuatThoiKhoaBieuIcsAsync(
+        int maNamHoc,
+        int? maLopHoc = null,
+        int? maGiaoVien = null,
+        int? maPhongHoc = null,
+        int? maMonHoc = null,
+        bool chiLayLichBu = false,
+        bool baoGomLichThi = true,
+        int? maPhienBanCuThe = null)
+    {
+        var duLieu = await LayDuLieuThoiKhoaBieuNamAsync(maNamHoc, maLopHoc, maGiaoVien, maPhongHoc, maMonHoc, chiLayLichBu, maPhienBanCuThe: maPhienBanCuThe, baoGomLichThi: baoGomLichThi);
+        duLieu.DanhSachBuoiHoc.RemoveAll(x => x.Status == SlotStatus.CancelledByEvent);
+        var ngayBatDau = (duLieu.NamHoc?.StartDate ?? new DateTime(2026, 8, 3)).Date;
+        var stamp = DateTime.UtcNow.ToString("yyyyMMddTHHmmssZ");
+
+        static string EscapeIcs(string? text) =>
+            (text ?? "")
+                .Replace("\\", "\\\\")
+                .Replace(";", "\\;")
+                .Replace(",", "\\,")
+                .Replace("\r\n", "\\n")
+                .Replace("\n", "\\n");
+
+        static (int Hour, int Minute) GioBatDauTiet(int tiet) => tiet switch
+        {
+            1 => (7, 30),
+            2 => (8, 25),
+            3 => (9, 25),
+            4 => (10, 20),
+            5 => (13, 30),
+            6 => (14, 25),
+            7 => (15, 25),
+            8 => (16, 20),
+            9 => (18, 0),
+            _ => (18, 55)
+        };
+
+        var sb = new StringBuilder();
+        sb.Append("BEGIN:VCALENDAR\r\n");
+        sb.Append("VERSION:2.0\r\n");
+        sb.Append("PRODID:-//HVANND//QL-TKB-52Tuan//VI\r\n");
+        sb.Append("CALSCALE:GREGORIAN\r\n");
+        sb.Append($"X-WR-CALNAME:{EscapeIcs($"Thời khóa biểu {duLieu.NamHoc?.AcademicYear ?? ""}".Trim())}\r\n");
+        sb.Append("X-WR-TIMEZONE:Asia/Ho_Chi_Minh\r\n");
+
+        foreach (var buoi in duLieu.DanhSachBuoiHoc)
+        {
+            var ngay = ngayBatDau.AddDays((buoi.WeekNumber - 1) * 7 + (buoi.DayOfWeek - 2));
+            int tietDau = Math.Clamp(buoi.StartPeriod, 1, 10);
+            int tietCuoi = Math.Clamp(tietDau + Math.Max(1, buoi.PeriodCount) - 1, tietDau, 10);
+            var (sh, sm) = GioBatDauTiet(tietDau);
+            var (eh, em) = GioBatDauTiet(tietCuoi);
+            var dtStart = ngay.AddHours(sh).AddMinutes(sm);
+            var dtEnd = ngay.AddHours(eh).AddMinutes(em + 50);
+
+            var prefix = buoi.IsExam ? "[THI] " : (buoi.IsMakeup ? "[HỌC BÙ] " : "");
+            var subjectName = buoi.Subject?.Name ?? buoi.Subject?.ShortCode ?? "Môn học";
+            var classCode = buoi.ClassGroup?.Code ?? "";
+            var summary = string.IsNullOrEmpty(classCode) ? $"{prefix}{subjectName}" : $"{prefix}{subjectName} ({classCode})";
+
+            var roomCode = buoi.Room?.Code ?? "";
+            var roomName = buoi.Room?.Name ?? "";
+            var building = buoi.Room?.Building ?? "";
+            var location = string.IsNullOrWhiteSpace(roomName)
+                ? roomCode
+                : (string.IsNullOrWhiteSpace(building) ? $"{roomCode} - {roomName}" : $"{roomCode} - {roomName} ({building})");
+
+            var desc = $"Tuần {buoi.WeekNumber} | Tiết {tietDau}-{tietCuoi} | Lớp: {classCode} | GV: {buoi.Teacher?.FullName ?? ""} | Phòng: {roomCode}";
+            if (!string.IsNullOrWhiteSpace(buoi.Notes)) desc += $" | {buoi.Notes}";
+
+            sb.Append("BEGIN:VEVENT\r\n");
+            sb.Append($"UID:qlbtl-slot-{buoi.Id}-v{buoi.TimetableVersionId}@hvannd.edu.vn\r\n");
+            sb.Append($"DTSTAMP:{stamp}\r\n");
+            sb.Append($"DTSTART;TZID=Asia/Ho_Chi_Minh:{dtStart:yyyyMMddTHHmmss}\r\n");
+            sb.Append($"DTEND;TZID=Asia/Ho_Chi_Minh:{dtEnd:yyyyMMddTHHmmss}\r\n");
+            sb.Append($"SUMMARY:{EscapeIcs(summary)}\r\n");
+            if (!string.IsNullOrWhiteSpace(location))
+                sb.Append($"LOCATION:{EscapeIcs(location)}\r\n");
+            sb.Append($"DESCRIPTION:{EscapeIcs(desc)}\r\n");
+            sb.Append("END:VEVENT\r\n");
+        }
+
+        sb.Append("END:VCALENDAR\r\n");
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    /// <summary>
     /// Xuất Excel XML (.xls gồm 2 sheet: Danh mục môn học &amp; Lịch giảng dạy 52 tuần).
     /// </summary>
     public async Task<byte[]> XuatThoiKhoaBieuExcelXmlAsync(
         int maNamHoc,
         int? maLopHoc = null,
         int? maGiaoVien = null,
-        int? maMonHoc = null)
+        int? maMonHoc = null,
+        int? maPhienBanCuThe = null)
     {
-        var duLieu = await LayDuLieuThoiKhoaBieuNamAsync(maNamHoc, maLopHoc, maGiaoVien, null, maMonHoc, false);
+        var duLieu = await LayDuLieuThoiKhoaBieuNamAsync(maNamHoc, maLopHoc, maGiaoVien, null, maMonHoc, false, maPhienBanCuThe: maPhienBanCuThe);
+        duLieu.DanhSachBuoiHoc.RemoveAll(x=>x.Status==SlotStatus.CancelledByEvent);
         bool cheDoGiaoVien = duLieu.GiaoVienDangXem is not null && duLieu.LopDangXem is null;
         var ngayBatDau = duLieu.NamHoc?.StartDate ?? new DateTime(2026, 8, 3);
         int tongSoTuan = Math.Max(52, duLieu.NamHoc?.TotalWeeks ?? 52);
@@ -430,9 +572,11 @@ public class DichVuTraCuuVaBaoCao
         int? maPhongHoc = null,
         int? maMonHoc = null,
         bool chiLayLichBu = false,
-        bool baoGomLichThi = true)
+        bool baoGomLichThi = true,
+        int? maPhienBanCuThe = null)
     {
-        var duLieu = await LayDuLieuThoiKhoaBieuNamAsync(maNamHoc, maLopHoc, maGiaoVien, maPhongHoc, maMonHoc, chiLayLichBu, baoGomLichThi: baoGomLichThi);
+        var duLieu = await LayDuLieuThoiKhoaBieuNamAsync(maNamHoc, maLopHoc, maGiaoVien, maPhongHoc, maMonHoc, chiLayLichBu, maPhienBanCuThe: maPhienBanCuThe, baoGomLichThi: baoGomLichThi);
+        duLieu.DanhSachBuoiHoc.RemoveAll(x=>x.Status==SlotStatus.CancelledByEvent);
         bool cheDoGiaoVien = duLieu.GiaoVienDangXem is not null && duLieu.LopDangXem is null;
         var ngayBatDau = duLieu.NamHoc?.StartDate ?? new DateTime(2026, 8, 3);
         int tongSoTuan = Math.Max(52, duLieu.NamHoc?.TotalWeeks ?? 52);
@@ -531,16 +675,16 @@ public class DichVuTraCuuVaBaoCao
         boGhepHtml.AppendLine("<table><thead>");
         boGhepHtml.AppendLine("<tr><th rowspan='2'>Tuần</th><th rowspan='2'>Từ - đến</th>" +
                               "<th colspan='4'>Thứ 2</th><th colspan='4'>Thứ 3</th><th colspan='4'>Thứ 4</th>" +
-                              "<th colspan='4'>Thứ 5</th><th colspan='4'>Thứ 6</th><th colspan='2'>Thứ 7</th></tr>");
+                              "<th colspan='4'>Thứ 5</th><th colspan='4'>Thứ 6</th><th colspan='4'>Thứ 7</th></tr>");
         boGhepHtml.AppendLine("<tr>");
         for (int thu = 2; thu <= 6; thu++) boGhepHtml.Append("<th>S1</th><th>S2</th><th>C1</th><th>C2</th>");
-        boGhepHtml.Append("<th>S1</th><th>S2</th>");
+        boGhepHtml.Append("<th>S1</th><th>S2</th><th>C1</th><th>C2</th>");
         boGhepHtml.AppendLine("</tr></thead><tbody>");
 
         var danhSachOCaHoc = new (int Thu, int Ca)[]
         {
             (2,1),(2,2),(2,3),(2,4), (3,1),(3,2),(3,3),(3,4), (4,1),(4,2),(4,3),(4,4),
-            (5,1),(5,2),(5,3),(5,4), (6,1),(6,2),(6,3),(6,4), (7,1),(7,2)
+            (5,1),(5,2),(5,3),(5,4), (6,1),(6,2),(6,3),(6,4), (7,1),(7,2),(7,3),(7,4)
         };
 
         for (int soTuan = 1; soTuan <= tongSoTuan; soTuan++)
@@ -549,7 +693,7 @@ public class DichVuTraCuuVaBaoCao
             var nghiCaTuan = HienThiNhanTiengViet.TimSuKienNghiCaTuan(duLieu.DanhSachSuKienNam, ngayBatDau, soTuan);
             if (nghiCaTuan is not null)
             {
-                boGhepHtml.Append($"<td colspan='22' class='holiday'>{WebUtility.HtmlEncode(nghiCaTuan.Title)}</td></tr>");
+                boGhepHtml.Append($"<td colspan='24' class='holiday'>{WebUtility.HtmlEncode(nghiCaTuan.Title)}</td></tr>");
                 continue;
             }
 
@@ -571,7 +715,7 @@ public class DichVuTraCuuVaBaoCao
                 else
                 {
                     var buoiChinh = buoiTrongO[0];
-                    var lopCss = buoiChinh.Status == SlotStatus.CancelledByEvent ? "cancelled" : (buoiChinh.IsMakeup ? "makeup" : (buoiChinh.IsExam ? "exam" : ""));
+                    var lopCss = buoiChinh.IsExam ? "exam" : "";
                     var noiDungO = buoiChinh.IsExam
                         ? $"Thi {buoiChinh.Subject?.ShortCode}"
                         : (cheDoGiaoVien
@@ -618,24 +762,24 @@ public class DichVuTraCuuVaBaoCao
         return boGhepHtml.ToString();
     }
 
-    public async Task<byte[]> XuatBaoCaoThongKeCsvAsync(int maNamHoc, string loaiBaoCao)
+    public async Task<byte[]> XuatBaoCaoThongKeCsvAsync(int maNamHoc, string loaiBaoCao, int? maPhienBanCuThe = null)
     {
         var boGhepCsv = new StringBuilder();
         switch (loaiBaoCao)
         {
             case "classes":
                 boGhepCsv.AppendLine("Mã lớp,Tên lớp,Tổng tiết KH/năm,Chính khóa đã xếp,Hoãn do sự kiện,Học bù đã duyệt,Số buổi thi");
-                foreach (var dong in await LayThongKeTienDoLopAsync(maNamHoc))
+                foreach (var dong in await LayThongKeTienDoLopAsync(maNamHoc, maPhienBanCuThe))
                     boGhepCsv.AppendLine($"{ThoatKyTuCsv(dong.MaLop)},{ThoatKyTuCsv(dong.TenLop)},{dong.TongTietKeHoach},{dong.SoTietChinhKhoa},{dong.SoTietBiHoan},{dong.SoTietHocBu},{dong.SoBuoiThi}");
                 break;
             case "teachers":
                 boGhepCsv.AppendLine("Mã GV,Họ tên,Khoa/Đơn vị,Tiết chính khóa,Tiết học bù,Tổng tiết năm,Quy mô giảng dạy");
-                foreach (var dong in await LayThongKeTaiGiaoVienAsync(maNamHoc))
+                foreach (var dong in await LayThongKeTaiGiaoVienAsync(maNamHoc, maPhienBanCuThe))
                     boGhepCsv.AppendLine($"{ThoatKyTuCsv(dong.MaGiaoVien)},{ThoatKyTuCsv(dong.HoTen)},{ThoatKyTuCsv(dong.TenKhoa)},{dong.SoTietChinhKhoa},{dong.SoTietHocBu},{dong.TongTietHieuLuc},{ThoatKyTuCsv(dong.TomTatQuyMo)}");
                 break;
             case "rooms":
                 boGhepCsv.AppendLine("Mã phòng,Tên phòng,Loại phòng,Sức chứa,Số tiết sử dụng,Khung tiết năm,Tỷ lệ sử dụng (%)");
-                foreach (var dong in await LayThongKeSuDungPhongAsync(maNamHoc))
+                foreach (var dong in await LayThongKeSuDungPhongAsync(maNamHoc, maPhienBanCuThe))
                     boGhepCsv.AppendLine($"{ThoatKyTuCsv(dong.MaPhong)},{ThoatKyTuCsv(dong.TenPhong)},{ThoatKyTuCsv(dong.LoaiPhong)},{dong.SucChua},{dong.SoTietSuDung},{dong.KhungTietNam},{dong.TyLeSuDungPhanTram}");
                 break;
             case "makeup":

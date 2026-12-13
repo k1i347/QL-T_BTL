@@ -1,0 +1,29 @@
+<nav class="wf-stepper mcard mb-3" aria-label="Quy trình tổ chức đào tạo">
+    <a class="wf-step @(BuocHienTai == 1 ? "active" : (BuocHienTai > 1 ? "done" : ""))" href="/scheduler">
+        <span class="wf-num">1</span>
+        <div><b>Xếp lịch tự động</b><small>Sinh học + thi + phòng</small></div>
+    </a>
+    <span class="wf-sep">→</span>
+    <a class="wf-step @(BuocHienTai == 2 ? "active" : (BuocHienTai > 2 ? "done" : ""))" href="/timetable-manage">
+        <span class="wf-num">2</span>
+        <div><b>Sửa lịch học/thi</b><small>Dời buổi · Bổ sung</small></div>
+    </a>
+    <span class="wf-sep">→</span>
+    <a class="wf-step @(BuocHienTai == 3 ? "active" : (BuocHienTai > 3 ? "done" : ""))" href="/room-manage">
+        <span class="wf-num">3</span>
+        <div>
+            <b>Sửa lịch phòng học @if (SoPhongCanDoi > 0) { <span class="tag red">@SoPhongCanDoi</span> }</b>
+            <small>Đổi phòng · Xử lý trùng</small>
+        </div>
+    </a>
+    <span class="wf-sep">→</span>
+    <a class="wf-step @(BuocHienTai == 4 ? "active" : "")" href="/reports">
+        <span class="wf-num">4</span>
+        <div><b>Báo cáo, Ký số &amp; Công bố</b><small>Ký PNG · Ban hành PDF</small></div>
+    </a>
+</nav>
+
+@code {
+    [Parameter] public int BuocHienTai { get; set; } = 1;
+    [Parameter] public int SoPhongCanDoi { get; set; }
+}

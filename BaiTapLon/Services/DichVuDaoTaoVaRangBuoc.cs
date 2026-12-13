@@ -163,8 +163,8 @@ public class DichVuDaoTaoVaRangBuoc
         await using var csdl = await _nhaMayDb.CreateDbContextAsync();
         return await csdl.TeachingAssignments
             .Include(phanCong => phanCong.ClassGroup)
-            .Include(phanCong => phanCong.Subject)
-            .Include(phanCong => phanCong.Teacher)
+            .Include(phanCong => phanCong.Subject).ThenInclude(mon => mon!.Department)
+            .Include(phanCong => phanCong.Teacher).ThenInclude(gv => gv!.Department)
             .Where(phanCong => phanCong.AcademicTermId == maNamHoc)
             .OrderBy(phanCong => phanCong.ClassGroup!.Code)
             .ThenBy(phanCong => phanCong.PreferredPhase)
@@ -237,10 +237,19 @@ public class DichVuDaoTaoVaRangBuoc
 
     public async Task<KetQuaXuLy> LuuLichBanGiaoVienAsync(TeacherUnavailability lichBan)
     {
+        if (!lichBan.SpecificDate.HasValue)
+            return KetQuaXuLy.Loi("Vui lòng chọn ngày bận cụ thể.");
         if (lichBan.StartPeriod > lichBan.EndPeriod || lichBan.StartPeriod < 1)
             return KetQuaXuLy.Loi("Tiết bắt đầu phải nhỏ hơn hoặc bằng tiết kết thúc.");
 
         await using var csdl = await _nhaMayDb.CreateDbContextAsync();
+        var term = await csdl.AcademicTerms.AsNoTracking().FirstOrDefaultAsync(t => t.Id == lichBan.AcademicTermId);
+        if (term is not null && (lichBan.SpecificDate.Value.Date < term.StartDate.Date || lichBan.SpecificDate.Value.Date > term.EndDate.Date))
+            return KetQuaXuLy.Loi($"Ngày bận phải nằm trong năm học {term.AcademicYear} ({term.StartDate:dd/MM/yyyy} – {term.EndDate:dd/MM/yyyy}).");
+
+        var dw = lichBan.SpecificDate.Value.DayOfWeek;
+        lichBan.DayOfWeek = dw == System.DayOfWeek.Sunday ? 8 : (int)dw + 1;
+
         lichBan.Teacher = null;
         lichBan.AcademicTerm = null;
 
@@ -248,7 +257,17 @@ public class DichVuDaoTaoVaRangBuoc
         else csdl.TeacherUnavailabilities.Update(lichBan);
 
         await csdl.SaveChangesAsync();
-        return KetQuaXuLy.Ok("Đã lưu lịch bận giáo viên.");
+        return KetQuaXuLy.Ok($"Đã lưu lịch bận giáo viên ngày {lichBan.SpecificDate.Value:dd/MM/yyyy}.");
+    }
+
+    public async Task<KetQuaXuLy> DuyetLichBanGiaoVienAsync(int maLichBan, bool daDuyet = true)
+    {
+        await using var csdl = await _nhaMayDb.CreateDbContextAsync();
+        var lb = await csdl.TeacherUnavailabilities.FindAsync(maLichBan);
+        if (lb is null) return KetQuaXuLy.Loi("Không tìm thấy lịch bận.");
+        lb.IsApproved = daDuyet;
+        await csdl.SaveChangesAsync();
+        return KetQuaXuLy.Ok(daDuyet ? "Đã duyệt áp dụng lịch bận giáo viên." : "Đã bỏ duyệt lịch bận.");
     }
 
     public async Task<KetQuaXuLy> XoaLichBanGiaoVienAsync(int maLichBan)

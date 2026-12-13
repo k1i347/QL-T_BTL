@@ -18,6 +18,8 @@ public class KetQuaXepLichTuDong
     public int DiemPhatBanDau { get; set; }
     public int DiemPhatSauToiUu { get; set; }
     public int SoTietTrong { get; set; }
+    public string ThongTinThi { get; set; } = "";
+    public string ThongTinTienDo { get; set; } = "";
     public int TongSoBuoiDaTao { get; set; }
 }
 
@@ -69,8 +71,9 @@ public class DichVuXepLichTuDong
             NamHoc = namHoc,
             CauHinhLich = cauHinh,
             DanhMucLop = await csdl.ClassGroups.ToDictionaryAsync(lop => lop.Id),
+            RoomClosures = await csdl.RoomClosures.Where(x => x.AcademicTermId == maNamHoc).ToListAsync(),
             DanhMucGiaoVien = await csdl.Teachers.ToDictionaryAsync(gv => gv.Id),
-            DanhMucMonHoc = await csdl.Subjects.ToDictionaryAsync(mon => mon.Id),
+            DanhMucMonHoc = await csdl.Subjects.Include(mon => mon.Department).ToDictionaryAsync(mon => mon.Id),
             DanhMucPhongHoc = await csdl.Rooms.ToDictionaryAsync(phong => phong.Id),
             DanhSachLichBan = await csdl.TeacherUnavailabilities
                 .Where(lb => lb.AcademicTermId == maNamHoc && lb.IsApproved)
@@ -111,7 +114,7 @@ public class DichVuXepLichTuDong
     public async Task<KetQuaXepLichTuDong> XepLichTuDongCaNamAsync(
         int maNamHoc,
         int maNguoiThucHien,
-        string? tenPhienBanTuyChon = null)
+        string? tenPhienBanTuyChon = null, bool kemThi = true)
     {
         var dongHoDoThoiGian = Stopwatch.StartNew();
         var ketQua = new KetQuaXepLichTuDong();
@@ -136,12 +139,13 @@ public class DichVuXepLichTuDong
 
         bool KiemTraKhungGioTrong(int maLop, int maGiaoVien, int maPhong, int soTuan, int thu, int tietBatDau, int soTiet)
         {
+            if (boiCanh.PhongBiKhoa(maPhong, soTuan, thu, tietBatDau, soTiet)) return false;
             if (BoKiemTraXungDotLich.KiemTraBiChanBoiLichNghi(soTuan, thu, tietBatDau, soTiet, boiCanh, out _))
                 return false;
 
             if (boiCanh.DanhSachLichBan.Any(lb =>
-                    lb.TeacherId == maGiaoVien && lb.IsApproved && lb.DayOfWeek == thu &&
-                    BoKiemTraXungDotLich.KiemTraTrungKhoangTiet(tietBatDau, soTiet, lb.StartPeriod, lb.EndPeriod - lb.StartPeriod + 1)))
+                    lb.TeacherId == maGiaoVien && lb.IsApproved &&
+                    BoKiemTraXungDotLich.KhopLichBan(lb, boiCanh.NamHoc, soTuan, thu, tietBatDau, soTiet)))
                 return false;
 
             for (int tiet = tietBatDau; tiet < tietBatDau + soTiet; tiet++)
@@ -220,7 +224,8 @@ public class DichVuXepLichTuDong
                             continue;
 
                         bool giaoVienBan = boiCanh.DanhSachLichBan.Any(lb =>
-                            lb.TeacherId == phanCong.TeacherId && lb.IsApproved && lb.DayOfWeek == thu &&
+                            lb.TeacherId == phanCong.TeacherId && lb.IsApproved && !lb.SpecificDate.HasValue &&
+                            lb.DayOfWeek == thu &&
                             BoKiemTraXungDotLich.KiemTraTrungKhoangTiet(tietBatDau, donVi.SoTietMoiBuoi, lb.StartPeriod, lb.EndPeriod - lb.StartPeriod + 1));
                         if (giaoVienBan) continue;
 
@@ -253,6 +258,7 @@ public class DichVuXepLichTuDong
 
             // Trải lịch từ tuần bắt đầu đến tuần kết thúc của đợt theo đúng tổng số tiết yêu cầu
             var soTietConLaiTheoPhanCong = phanCongTrongDot.ToDictionary(pc => pc.Id, pc => pc.TotalPeriods);
+            var taiGvTheoNhom = new Dictionary<int, int>();
 
             for (int soTuan = tuanBatDau; soTuan <= tuanKetThuc; soTuan++)
             {
@@ -260,6 +266,7 @@ public class DichVuXepLichTuDong
                 {
                     if (soTietConLaiTheoPhanCong[phanCong.Id] <= 0) continue;
                     if (!mauTheoPhanCong.TryGetValue(phanCong.Id, out var dsMau)) continue;
+                    var nhomGv = LayNhomGiaoVienCungKhoa(phanCong, boiCanh, taiGvTheoNhom);
 
                     foreach (var mau in dsMau)
                     {
@@ -268,10 +275,13 @@ public class DichVuXepLichTuDong
                         int soTietCanXep = Math.Min(soTietToiDaBuoi, soTietConLaiTheoPhanCong[phanCong.Id]);
                         int tietBatDau = mau.LaBuoiSang ? 1 : boiCanh.CauHinhLich.MorningPeriods + 1;
 
-                        if (KiemTraKhungGioTrong(phanCong.ClassGroupId, phanCong.TeacherId, mau.MaPhong, soTuan, mau.ThuTrongTuan, tietBatDau, soTietCanXep))
+                        int gvChon = nhomGv.FirstOrDefault(gvId =>
+                            KiemTraKhungGioTrong(phanCong.ClassGroupId, gvId, mau.MaPhong, soTuan, mau.ThuTrongTuan, tietBatDau, soTietCanXep));
+                        if (gvChon > 0)
                         {
-                            ThemCacCaHocTrongBuoi(danhSachBuoiDaXep, phanCong, soTuan, mau.ThuTrongTuan, tietBatDau, soTietCanXep, mau.MaPhong, boiCanh);
-                            DanhDauDaXep(phanCong.ClassGroupId, phanCong.TeacherId, mau.MaPhong, soTuan, mau.ThuTrongTuan, tietBatDau, soTietCanXep);
+                            ThemCacCaHocTrongBuoi(danhSachBuoiDaXep, phanCong, soTuan, mau.ThuTrongTuan, tietBatDau, soTietCanXep, mau.MaPhong, boiCanh, gvChon);
+                            DanhDauDaXep(phanCong.ClassGroupId, gvChon, mau.MaPhong, soTuan, mau.ThuTrongTuan, tietBatDau, soTietCanXep);
+                            taiGvTheoNhom[gvChon] = taiGvTheoNhom.GetValueOrDefault(gvChon) + soTietCanXep;
                             soTietConLaiTheoPhanCong[phanCong.Id] -= soTietCanXep;
                             tuanHocCuoiTheoPhanCong[phanCong.Id] = soTuan;
                         }
@@ -283,6 +293,7 @@ public class DichVuXepLichTuDong
             foreach (var phanCong in phanCongTrongDot)
             {
                 if (soTietConLaiTheoPhanCong[phanCong.Id] <= 0) continue;
+                var nhomGv = LayNhomGiaoVienCungKhoa(phanCong, boiCanh, taiGvTheoNhom);
 
                 int sucChuaToiThieu = Math.Max(boiCanh.DanhMucLop[phanCong.ClassGroupId].StudentCount, phanCong.RequiredRoomCapacity);
                 var phongPhuHop = boiCanh.DanhMucPhongHoc.Values
@@ -317,11 +328,13 @@ public class DichVuXepLichTuDong
                                 {
                                     foreach (var phong in phongPhuHop)
                                     {
-                                        if (!KiemTraKhungGioTrong(phanCong.ClassGroupId, phanCong.TeacherId, phong.Id, soTuan, thu, tietBatDau, soTiet))
-                                            continue;
+                                        int gvChon = nhomGv.FirstOrDefault(gvId =>
+                                            KiemTraKhungGioTrong(phanCong.ClassGroupId, gvId, phong.Id, soTuan, thu, tietBatDau, soTiet));
+                                        if (gvChon <= 0) continue;
 
-                                        ThemCacCaHocTrongBuoi(danhSachBuoiDaXep, phanCong, soTuan, thu, tietBatDau, soTiet, phong.Id, boiCanh);
-                                        DanhDauDaXep(phanCong.ClassGroupId, phanCong.TeacherId, phong.Id, soTuan, thu, tietBatDau, soTiet);
+                                        ThemCacCaHocTrongBuoi(danhSachBuoiDaXep, phanCong, soTuan, thu, tietBatDau, soTiet, phong.Id, boiCanh, gvChon);
+                                        DanhDauDaXep(phanCong.ClassGroupId, gvChon, phong.Id, soTuan, thu, tietBatDau, soTiet);
+                                        taiGvTheoNhom[gvChon] = taiGvTheoNhom.GetValueOrDefault(gvChon) + soTiet;
                                         soTietConLaiTheoPhanCong[phanCong.Id] -= soTiet;
                                         tuanHocCuoiTheoPhanCong[phanCong.Id] = Math.Max(tuanHocCuoiTheoPhanCong.GetValueOrDefault(phanCong.Id), soTuan);
                                         daXepDuoc = true;
@@ -344,14 +357,14 @@ public class DichVuXepLichTuDong
             }
         }
 
-        if (ketQua.DanhSachLyDoThatBai.Count > 0)
+        if (!kemThi && ketQua.DanhSachLyDoThatBai.Count > 0)
         {
             ketQua.ThoiGianGiaiMs = dongHoDoThoiGian.Elapsed.TotalMilliseconds;
             return ketQua;
         }
 
         // Bước 2: Hậu kiểm toàn vẹn toàn bộ thời khóa biểu học chính khóa bằng BoKiemTraXungDotLich
-        var baoCaoDanhGia = _boKiemTraXungDot.DanhGiaToanBoThoiKhoaBieu(danhSachBuoiDaXep, boiCanh, kiemTraDuTongSoTiet: true);
+        var baoCaoDanhGia = _boKiemTraXungDot.DanhGiaToanBoThoiKhoaBieu(danhSachBuoiDaXep, boiCanh, kiemTraDuTongSoTiet: !kemThi);
         if (baoCaoDanhGia.CoXungDotCung)
         {
             ketQua.DanhSachLyDoThatBai = baoCaoDanhGia.DanhSachXungDotCung.Select(x => $"[{x.MaQuyTac}] {x.MoTaChiTiet}").ToList();
@@ -363,6 +376,7 @@ public class DichVuXepLichTuDong
 
         // Bước 3: Lưu phiên bản Dự thảo và Nhật ký lưu vết vào SQL Server
         await using var csdl = await _nhaMayDb.CreateDbContextAsync();
+        await using var giaoDich = await csdl.Database.BeginTransactionAsync();
         var soPhienBanDaCo = await csdl.TimetableVersions.CountAsync(pb => pb.AcademicTermId == maNamHoc);
         var nguoiThucHien = await csdl.Users.FindAsync(maNguoiThucHien);
 
@@ -382,7 +396,13 @@ public class DichVuXepLichTuDong
         };
 
         foreach (var buoiHoc in danhSachBuoiDaXep)
+        {
+            buoiHoc.OriginalWeek = buoiHoc.WeekNumber;
+            buoiHoc.OriginalDay = buoiHoc.DayOfWeek;
+            buoiHoc.OriginalPeriod = buoiHoc.StartPeriod;
+            buoiHoc.OriginalRoom = buoiHoc.RoomId;
             phienBanMoi.Slots.Add(buoiHoc);
+        }
 
         csdl.TimetableVersions.Add(phienBanMoi);
         await csdl.SaveChangesAsync();
@@ -406,7 +426,28 @@ public class DichVuXepLichTuDong
             PerformedByName = nguoiThucHien?.FullName ?? "Hệ thống",
             Timestamp = DateTime.UtcNow
         });
+        if (kemThi)
+        {
+            var thi = await XepThiVaoPhienBanAsync(csdl, phienBanMoi, null, maNguoiThucHien, boiCanh);
+            ketQua.ThongTinThi = thi.ThongBao;
+        }
+        var needs = boiCanh.DanhSachPhanCong;
+        int demand = needs.Sum(x=>x.TotalPeriods);
+        int scheduled = danhSachBuoiDaXep.Sum(x=>x.PeriodCount);
+        int exams = phienBanMoi.Slots.Count(x=>x.IsExam);
+        int examDemand = needs.Count(x=>boiCanh.DanhMucMonHoc[x.SubjectId].HasFinalExam);
+        ketQua.ThongTinTienDo = $"Đã xếp {scheduled}/{demand} tiết học và {exams}/{examDemand} buổi thi. Có phòng hợp lệ cho {phienBanMoi.Slots.Count}/{phienBanMoi.Slots.Count} buổi đã xếp.";
+        if (kemThi)
+        {
+            var checks = _boKiemTraXungDot.DanhGiaToanBoThoiKhoaBieu(phienBanMoi.Slots, boiCanh, false);
+            if (checks.CoXungDotCung)
+            {
+                ketQua.DanhSachLyDoThatBai.AddRange(checks.DanhSachXungDotCung.Select(x=>x.MoTaChiTiet));
+                return ketQua;
+            }
+        }
         await csdl.SaveChangesAsync();
+        await giaoDich.CommitAsync();
 
         ketQua.ThanhCong = true;
         ketQua.PhienBanLich = phienBanMoi;
@@ -455,6 +496,13 @@ public class DichVuXepLichTuDong
             return KetQuaXuLy.Loi("Chưa có phiên bản Thời khóa biểu chính thức được công bố để xếp lịch thi.");
 
         var boiCanh = await XayDungBoiCanhXepLichAsync(maNamHoc);
+        return await XepThiVaoPhienBanAsync(csdl, banCongBo, maLopHoc, maNguoiThucHien, boiCanh);
+    }
+
+    private async Task<KetQuaXuLy> XepThiVaoPhienBanAsync(UngDungDbContext csdl, TimetableVersion banCongBo,
+        int? maLopHoc, int maNguoiThucHien, BoiCanhXepLich boiCanh)
+    {
+        int maNamHoc = banCongBo.AcademicTermId;
         int tongSoTuan = Math.Max(52, boiCanh.NamHoc.TotalWeeks);
         var cacThuChinhKhoa = DichVuDaoTaoVaRangBuoc.TachDanhSachThu(boiCanh.CauHinhLich.AllowedRegularDays);
 
@@ -486,11 +534,12 @@ public class DichVuXepLichTuDong
 
         bool KhungGioThiTrong(int maLop, int maGiaoVien, int maPhong, int soTuan, int thu, int tietBatDau)
         {
+            if (boiCanh.PhongBiKhoa(maPhong, soTuan, thu, tietBatDau, 2)) return false;
             if (BoKiemTraXungDotLich.KiemTraBiChanBoiLichNghi(soTuan, thu, tietBatDau, 2, boiCanh, out _))
                 return false;
             if (boiCanh.DanhSachLichBan.Any(lb =>
-                    lb.TeacherId == maGiaoVien && lb.IsApproved && lb.DayOfWeek == thu &&
-                    BoKiemTraXungDotLich.KiemTraTrungKhoangTiet(tietBatDau, 2, lb.StartPeriod, lb.EndPeriod - lb.StartPeriod + 1)))
+                    lb.TeacherId == maGiaoVien && lb.IsApproved &&
+                    BoKiemTraXungDotLich.KhopLichBan(lb, boiCanh.NamHoc, soTuan, thu, tietBatDau, 2)))
                 return false;
             for (int tiet = tietBatDau; tiet < tietBatDau + 2; tiet++)
             {
@@ -528,16 +577,15 @@ public class DichVuXepLichTuDong
                 .ToList();
 
             int tuanMacDinh = LayKhoangTuanTheoDot(phanCong.PreferredPhase, tongSoTuan).TuanKetThuc;
-            int tuanBatDauTimThi = Math.Clamp(tuanHocCuoiTheoPhanCong.GetValueOrDefault(phanCong.Id, tuanMacDinh) + 1, 1, 48);
+            int tuanBatDauTimThi = tuanHocCuoiTheoPhanCong.GetValueOrDefault(phanCong.Id, tuanMacDinh) + 1;
             bool daXepDuocThi = false;
+            var thuTuTuanTimThi = Enumerable.Range(tuanBatDauTimThi, Math.Max(0, tongSoTuan - tuanBatDauTimThi + 1));
 
-            var thuTuTuanTimThi = Enumerable.Range(tuanBatDauTimThi, Math.Max(1, 48 - tuanBatDauTimThi + 1))
-                .Concat(Enumerable.Range(1, Math.Max(0, tuanBatDauTimThi - 1)));
-
+            var nhomGvThi = LayNhomGiaoVienCungKhoa(phanCong, boiCanh);
             foreach (int soTuan in thuTuTuanTimThi)
             {
                 if (daXepDuocThi) break;
-                var cacThuThi = cacThuChinhKhoa.Concat(new[] { 7 });
+                var cacThuThi = cacThuChinhKhoa;
                 foreach (int thu in cacThuThi)
                 {
                     if (daXepDuocThi) break;
@@ -550,16 +598,18 @@ public class DichVuXepLichTuDong
 
                         foreach (var phongThi in phongThiPhuHop)
                         {
-                            if (!KhungGioThiTrong(phanCong.ClassGroupId, phanCong.TeacherId, phongThi.Id, soTuan, thu, tietBatDau))
-                                continue;
+                            int gvThi = nhomGvThi.FirstOrDefault(gvId =>
+                                KhungGioThiTrong(phanCong.ClassGroupId, gvId, phongThi.Id, soTuan, thu, tietBatDau));
+                            if (gvThi <= 0) continue;
 
                             csdl.ScheduleSlots.Add(new ScheduleSlot
                             {
+                                OriginalWeek=soTuan, OriginalDay=thu, OriginalPeriod=tietBatDau, OriginalRoom=phongThi.Id,
                                 TimetableVersionId = banCongBo.Id,
                                 TeachingAssignmentId = phanCong.Id,
                                 ClassGroupId = phanCong.ClassGroupId,
                                 SubjectId = phanCong.SubjectId,
-                                TeacherId = phanCong.TeacherId,
+                                TeacherId = gvThi,
                                 RoomId = phongThi.Id,
                                 WeekNumber = soTuan,
                                 DayOfWeek = thu,
@@ -575,7 +625,7 @@ public class DichVuXepLichTuDong
                             for (int tiet = tietBatDau; tiet < tietBatDau + 2; tiet++)
                             {
                                 lichBanLop.Add((phanCong.ClassGroupId, soTuan, thu, tiet));
-                                lichBanGiaoVien.Add((phanCong.TeacherId, soTuan, thu, tiet));
+                                lichBanGiaoVien.Add((gvThi, soTuan, thu, tiet));
                                 lichBanPhong.Add((phongThi.Id, soTuan, thu, tiet));
                             }
 
@@ -678,6 +728,28 @@ public class DichVuXepLichTuDong
         return KetQuaXuLy.Ok("Đã xóa buổi thi khỏi danh mục.");
     }
 
+    private static List<int> LayNhomGiaoVienCungKhoa(
+        TeachingAssignment phanCong,
+        BoiCanhXepLich boiCanh,
+        Dictionary<int, int>? taiHienTai = null)
+    {
+        int khoaId = boiCanh.DanhMucMonHoc.TryGetValue(phanCong.SubjectId, out var mon)
+            ? mon.DepartmentId
+            : (boiCanh.DanhMucGiaoVien.TryGetValue(phanCong.TeacherId, out var gvChinh) ? gvChinh.DepartmentId : 0);
+
+        var ketQua = new List<int>();
+        if (phanCong.TeacherId > 0) ketQua.Add(phanCong.TeacherId);
+        if (khoaId > 0)
+        {
+            ketQua.AddRange(boiCanh.DanhMucGiaoVien.Values
+                .Where(g => g.DepartmentId == khoaId && g.Id != phanCong.TeacherId)
+                .OrderBy(g => taiHienTai?.GetValueOrDefault(g.Id) ?? 0)
+                .ThenBy(g => g.Id)
+                .Select(g => g.Id));
+        }
+        return ketQua;
+    }
+
     /// <summary>
     /// Chia một buổi học 4 tiết thành 2 ca (S1+S2 hoặc C1+C2, mỗi ca 2 tiết hoặc 1 tiết ở buổi cuối), hoặc giữ nguyên 3 tiết cho môn VÕ.
     /// </summary>
@@ -689,8 +761,10 @@ public class DichVuXepLichTuDong
         int tietBatDau,
         int tongSoTietTrongBuoi,
         int maPhong,
-        BoiCanhXepLich boiCanh)
+        BoiCanhXepLich boiCanh,
+        int? maGiaoVienThucTe = null)
     {
+        int gvId = maGiaoVienThucTe ?? phanCong.TeacherId;
         if (phanCong.SessionLength == 3)
         {
             danhSachBuoiDaXep.Add(new ScheduleSlot
@@ -698,7 +772,7 @@ public class DichVuXepLichTuDong
                 TeachingAssignmentId = phanCong.Id,
                 ClassGroupId = phanCong.ClassGroupId,
                 SubjectId = phanCong.SubjectId,
-                TeacherId = phanCong.TeacherId,
+                TeacherId = gvId,
                 RoomId = maPhong,
                 WeekNumber = soTuan,
                 DayOfWeek = thuTrongTuan,
@@ -720,7 +794,7 @@ public class DichVuXepLichTuDong
                 TeachingAssignmentId = phanCong.Id,
                 ClassGroupId = phanCong.ClassGroupId,
                 SubjectId = phanCong.SubjectId,
-                TeacherId = phanCong.TeacherId,
+                TeacherId = gvId,
                 RoomId = maPhong,
                 WeekNumber = soTuan,
                 DayOfWeek = thuTrongTuan,

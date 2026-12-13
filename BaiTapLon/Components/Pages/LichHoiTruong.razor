@@ -1,0 +1,207 @@
+﻿@page "/rooms"
+@attribute [Authorize]
+@inject DichVuQuanLyDanhMuc Catalog
+@inject DichVuTraCuuVaBaoCao Reports
+@inject DichVuXepLichTuDong Scheduler
+<PageTitle>Lịch hội trường</PageTitle>
+<div class="pagehead">
+    <div>
+        <h1>Lịch hội trường</h1>
+        <p>Sử dụng hội trường theo ca sáng, chiều, tối trong từng tuần (hiển thị theo bản lịch mới nhất).</p>
+    </div>
+    <div class="actions">
+        <label class="inline-field">Năm học
+            <select class="search fit" @bind="termId" @bind:after="Load">
+                @foreach (var t in terms)
+                {
+                    <option value="@t.Id">@t.AcademicYear</option>
+                }
+            </select>
+        </label>
+        <label class="inline-field">Tuần
+            <select class="search fit" @bind="week">
+                @for (int w = 1; w <= totalWeeks; w++)
+                {
+                    <option value="@w">Tuần @w</option>
+                }
+            </select>
+        </label>
+        @if (data?.PhienBanLich != null)
+        {
+            <a class="mbtn primary" href="@($"/api/export/rooms?termId={termId}&week={week}&versionId={data.PhienBanLich.Id}")" target="_blank">⇩ Xuất PDF lịch hội trường</a>
+        }
+    </div>
+</div>
+@if (data?.PhienBanLich != null)
+{
+    @if (isAdmin)
+    {
+        <details class="mcard mb-3">
+            <summary class="cardhead" style="cursor:pointer; list-style:none;">
+                <div class="d-flex align-items-center justify-content-between w-100 flex-wrap gap-2">
+                    <span><b>🔍 Tìm nhanh phòng / hội trường trống (Tuần @week)</b></span>
+                    <span class="tag blue">Tìm thấy @FreeRooms.Count / @rooms.Count phòng trống</span>
+                </div>
+            </summary>
+            <div class="cardbody">
+                <div class="toolbar">
+                    <label class="field" style="min-width:130px;">Thứ
+                        <select @bind="findDay">
+                            @for (int d = 2; d <= 7; d++)
+                            {
+                                <option value="@d">@HienThiNhanTiengViet.LayTenThu(d) (@DieuChinhLich.Ngay(data.NamHoc!, week, d).ToString("dd/MM"))</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field" style="min-width:190px;">Khung ca / tiết
+                        <select @bind="findShift">
+                            <option value="morning">Cả buổi Sáng (Tiết 1–4)</option>
+                            <option value="afternoon">Cả buổi Chiều (Tiết 5–8)</option>
+                            <option value="s1">Ca S1 (Tiết 1–2)</option>
+                            <option value="s2">Ca S2 (Tiết 3–4)</option>
+                            <option value="c1">Ca C1 (Tiết 5–6)</option>
+                            <option value="c2">Ca C2 (Tiết 7–8)</option>
+                            <option value="allday">Cả ngày (Tiết 1–8)</option>
+                        </select>
+                    </label>
+                    <label class="field" style="min-width:130px;">Sức chứa ≥
+                        <input type="number" min="0" max="1000" step="10" @bind="minCapacity" />
+                    </label>
+                    <label class="field" style="min-width:170px;">Loại phòng
+                        <select @bind="roomTypeFilter">
+                            <option value="">-- Tất cả loại phòng --</option>
+                            @foreach (RoomType rt in Enum.GetValues<RoomType>())
+                            {
+                                <option value="@rt">@rt.ToLabel()</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+
+                @if (!string.IsNullOrEmpty(BlockedHolidayNotice))
+                {
+                    <div class="notice warn mb-2">
+                        Ngày đang chọn trùng lịch sự kiện/nghỉ toàn trường: <b>@BlockedHolidayNotice</b> (các phòng bên dưới vẫn đang trống để dùng cho hội nghị/nhiệm vụ đột xuất).
+                    </div>
+                }
+
+                @if (FreeRooms.Count == 0)
+                {
+                    <div class="notice bad">Không còn phòng/hội trường trống nào phù hợp điều kiện lọc trong khung giờ này.</div>
+                }
+                else
+                {
+                    <div class="tablewrap">
+                        <table class="data">
+                            <thead><tr><th>Mã phòng</th><th>Tên phòng / Hội trường</th><th>Tòa nhà</th><th>Sức chứa</th><th>Loại phòng</th><th>Thao tác</th></tr></thead>
+                            <tbody>
+                                @foreach (var r in FreeRooms)
+                                {
+                                    <tr>
+                                        <td><b>@r.Code</b></td>
+                                        <td>@r.Name</td>
+                                        <td>@(string.IsNullOrWhiteSpace(r.Building) ? "—" : r.Building)</td>
+                                        <td><span class="tag green">@r.Capacity chỗ</span></td>
+                                        <td><span class="tag blue">@r.RoomType.ToLabel()</span></td>
+                                        <td><a class="mbtn small" href="/training">Khóa phòng / Đào tạo →</a></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </details>
+    }
+    <LuoiPhong Slots="data.DanhSachBuoiHoc" Rooms="rooms" Week="week" Term="data.NamHoc!" FormStyle="true" Version="data.PhienBanLich" />
+}
+else
+{
+    <div class="notice">Chưa có lịch khả dụng.</div>
+}
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? Auth { get; set; }
+    private int termId, week = 1, totalWeeks = 52;
+    private int findDay = 2, minCapacity;
+    private string findShift = "morning", roomTypeFilter = "";
+    private bool isAdmin;
+    private List<AcademicTerm> terms = new();
+    private List<Room> rooms = new();
+    private DuLieuThoiKhoaBieuNam? data;
+    private BoiCanhXepLich? bc;
+
+    private (int Start, int Count) ShiftRange => findShift switch
+    {
+        "s1" => (1, 2),
+        "s2" => (3, 2),
+        "c1" => (5, 2),
+        "c2" => (7, 2),
+        "afternoon" => (5, 4),
+        "allday" => (1, 8),
+        _ => (1, 4)
+    };
+
+    private string? BlockedHolidayNotice
+    {
+        get
+        {
+            if (bc is null) return null;
+            var (start, count) = ShiftRange;
+            return BoKiemTraXungDotLich.KiemTraBiChanBoiLichNghi(week, findDay, start, count, bc, out var title) ? title : null;
+        }
+    }
+
+    private List<Room> FreeRooms
+    {
+        get
+        {
+            if (data is null) return new();
+            var (start, count) = ShiftRange;
+            int end = start + count - 1;
+            var busyRoomIds = data.DanhSachBuoiHoc
+                .Where(s => s.Status != SlotStatus.CancelledByEvent
+                         && s.WeekNumber == week
+                         && s.DayOfWeek == findDay
+                         && s.StartPeriod <= end
+                         && start <= s.StartPeriod + s.PeriodCount - 1)
+                .Select(s => s.RoomId)
+                .ToHashSet();
+
+            return rooms
+                .Where(r => r.IsAvailable
+                         && r.Capacity >= minCapacity
+                         && (string.IsNullOrEmpty(roomTypeFilter) || r.RoomType.ToString() == roomTypeFilter)
+                         && !busyRoomIds.Contains(r.Id)
+                         && (bc is null || !bc.PhongBiKhoa(r.Id, week, findDay, start, count)))
+                .OrderBy(r => r.Capacity)
+                .ThenBy(r => r.Code)
+                .ToList();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        terms = await Catalog.LayDanhSachNamHocAsync();
+        termId = (terms.FirstOrDefault(x => x.IsCurrent) ?? terms.FirstOrDefault())?.Id ?? 0;
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        var (_, role, _, teacher, group) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+        isAdmin = role == UserRole.Admin;
+        if ((role == UserRole.GiaoVien && teacher == null) || (role == UserRole.SinhVien && group == null)) { data = null; return; }
+        var versionId = await Reports.LayMaPhienBanHienThiAsync(termId);
+        data = await Reports.LayDuLieuThoiKhoaBieuNamAsync(
+            termId,
+            maLopHoc: role == UserRole.SinhVien ? group : null,
+            maGiaoVien: role == UserRole.GiaoVien ? teacher : null,
+            maPhienBanCuThe: versionId);
+        bc = isAdmin && termId > 0 ? await Scheduler.XayDungBoiCanhXepLichAsync(termId) : null;
+        totalWeeks = Math.Max(1, data.NamHoc?.TotalWeeks ?? 52);
+        if (week > totalWeeks) week = 1;
+        rooms = role == UserRole.Admin
+            ? await Catalog.LayDanhSachPhongHocAsync()
+            : data.DanhSachBuoiHoc.Where(x => x.Room != null && x.Status != SlotStatus.CancelledByEvent).Select(x => x.Room!).DistinctBy(r => r.Id).ToList();
+    }
+}

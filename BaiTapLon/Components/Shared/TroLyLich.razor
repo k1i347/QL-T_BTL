@@ -1,0 +1,589 @@
+﻿@implements IDisposable
+@inject DichVuTroLyAgent Agent
+@inject DichVuMcpClient McpClient
+@inject DichVuHuongDanAi HuongDan
+@inject DichVuLichSuChatAi LichSuChat
+@inject CauHinhAiAgent AiConfig
+@inject DichVuQuanLyDanhMuc Catalog
+@inject DichVuQuyTrinhThoiKhoaBieu Versions
+@inject DichVuTraCuuVaBaoCao Reports
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<div class="chat-dock">
+@if (!open && coachStep is not null)
+{
+    <div class="ai-coach-toast" role="status" aria-live="polite">
+        <div class="ai-coach-head">
+            <span>🤖 <b>Trợ lý AI gợi ý bước tiếp theo</b></span>
+            <div class="actions">
+                <button class="mclose" title="@(voiceEnabled ? "Tắt giọng nói" : "Bật giọng nói")" @onclick="ToggleVoice">@(voiceEnabled ? "🔊" : "🔇")</button>
+                <button class="mclose" title="Đóng thông báo" @onclick="DismissCoach">×</button>
+            </div>
+        </div>
+        <div class="ai-coach-body">
+            <div class="ai-coach-badge">@coachStep.BuocVuaXong → <b>@coachStep.BuocTiepTheo</b></div>
+            <p class="ai-coach-text">@(coachPending ? $"{coachStep.ChiTiet} Đang tạo lời nhắc từ AI..." : coachMessage)</p>
+        </div>
+        <div class="ai-coach-foot">
+            <button class="mbtn small primary" @onclick="GoNextStep">@coachStep.NhanNutTiep →</button>
+            <button class="mbtn small" @onclick="OpenChatFromCoachAsync">Mở Trợ lý AI</button>
+        </div>
+    </div>
+}
+@if (open)
+{
+    <section class="chat-panel" role="dialog" aria-label="Trợ lý AI Agent MCP">
+        <div class="chat-head">
+            <span class="staticon">🤖</span>
+            <div>
+                <h3>Trợ lý AI Agent · MCP</h3>
+                <small>@mcpTools.Count công cụ MCP (@mcpTools.Count(t => !t.IsWrite) đọc · @mcpTools.Count(t => t.IsWrite) xử lý/ghi)</small>
+            </div>
+            <button class="mclose" title="Cuộc trò chuyện mới" aria-label="Cuộc trò chuyện mới" @onclick="NewConversation">＋</button>
+            <button class="mclose" title="Lịch sử trò chuyện" aria-label="Lịch sử trò chuyện" @onclick="ToggleHistory">🕘</button>
+            <button class="mclose" title="@(voiceEnabled ? "Tắt giọng nói AI" : "Bật giọng nói AI")" @onclick="ToggleVoice">@(voiceEnabled ? "🔊" : "🔇")</button>
+            <button class="mclose" title="Cấu hình Colab / MCP" aria-label="Cấu hình Colab / MCP" @onclick="ToggleConfigAsync">⚙</button>
+            <button class="mclose" aria-label="Đóng trợ lý" @onclick="Toggle">×</button>
+        </div>
+
+        <div class="chat-body">
+            @if (showHistory)
+            {
+                <div class="chat-history-panel">
+                    <div class="pickhint">
+                        <b>Lịch sử trò chuyện AI (@savedSessions.Count)</b>
+                        <a class="mbtn small" href="/ai-history" @onclick="Toggle">Xem toàn trang →</a>
+                    </div>
+                    <input class="search" placeholder="Tìm theo câu hỏi, câu trả lời hoặc tool..." @bind="historyQuery" @bind:event="oninput" @bind:after="LoadHistoryList" />
+                    @if (savedSessions.Count == 0)
+                    {
+                        <div style="font-size:12px; color:var(--muted);">Chưa có cuộc trò chuyện nào khớp từ khóa.</div>
+                    }
+                    else
+                    {
+                        <div class="chat-history-list">
+                            @foreach (var s in savedSessions.Take(20))
+                            {
+                                <div class="chat-history-item @(s.Id == currentSessionId ? "active" : "")">
+                                    @if (renamingSessionId == s.Id)
+                                    {
+                                        <input class="search"
+                                               maxlength="80"
+                                               style="flex:1; min-width:0; padding:4px 8px; font-size:12px;"
+                                               @bind="renameText"
+                                               @bind:event="oninput"
+                                               @onkeydown="(e) => HandleRenameKeyDown(e, s.Id)" />
+                                        <button class="mbtn small primary" title="Lưu tên mới" disabled="@(string.IsNullOrWhiteSpace(renameText))" @onclick="() => SaveRename(s.Id)">✓</button>
+                                        <button class="mbtn small" title="Hủy đổi tên" @onclick="CancelRename">✕</button>
+                                    }
+                                    else
+                                    {
+                                        <button class="chat-history-btn" @onclick="() => LoadSession(s)">
+                                            <b>@s.Title</b>
+                                            <small>@s.UpdatedAt.ToLocalTime().ToString("dd/MM HH:mm") · @s.AcademicYear · @s.Messages.Count tin</small>
+                                        </button>
+                                        <button class="mbtn small" title="Đổi tên cuộc trò chuyện" @onclick="() => StartRename(s)">✎</button>
+                                        <button class="mbtn small danger" title="Xóa cuộc trò chuyện" @onclick="() => DeleteSession(s.Id)">×</button>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (showConfig)
+            {
+                <div class="chat-config">
+                    <label class="field">URL Ollama / Colab Tunnel
+                        <input placeholder="http://127.0.0.1:11434 hoặc https://xxx.trycloudflare.com" @bind="endpointUrl" disabled="@busy" />
+                    </label>
+                    <label class="field">Model ưu tiên
+                        @if (availableModels.Count > 0)
+                        {
+                            <select @bind="selectedModel" disabled="@busy">
+                                @foreach (var m in availableModels)
+                                {
+                                    <option value="@m">@m</option>
+                                }
+                            </select>
+                        }
+                        else
+                        {
+                            <input placeholder="ql-daotao-agent" @bind="selectedModel" disabled="@busy" />
+                        }
+                    </label>
+                    <div class="actions">
+                        <button class="mbtn small primary" disabled="@busy" @onclick="SaveAndTestEndpointAsync">Kiểm tra &amp; Lưu</button>
+                        <button class="mbtn small" disabled="@busy" @onclick="ResetLocalEndpointAsync">Về localhost</button>
+                    </div>
+                    @if (!string.IsNullOrEmpty(connStatus))
+                    {
+                        <div class="notice @(connOk ? "good" : "warn")" style="font-size:12px;">@connStatus</div>
+                    }
+
+                    <details class="agent-tools">
+                        <summary>🔌 MCP Servers (@(1 + extServers.Count) · @mcpTools.Count tools · @mcpResources.Count resources)</summary>
+                        <div><b>Built-in:</b> <code>ql-daotao-mcp</code> (Endpoint: <code>/mcp</code>)</div>
+                        @foreach (var r in mcpResources)
+                        {
+                            <div>📄 <code>@r.Uri</code> — @r.Name</div>
+                        }
+                        <div style="margin-top:4px;"><b>Công cụ sẵn có:</b> @string.Join(", ", mcpTools.Select(t => t.Name))</div>
+                        @if (extServers.Count > 0)
+                        {
+                            <div style="margin-top:6px;"><b>MCP ngoài đã nối:</b></div>
+                            @foreach (var s in extServers)
+                            {
+                                <div class="pickhint" style="margin-top:2px;">
+                                    <span><code>@s.Name</code> → @s.Url</span>
+                                    <button class="mbtn small danger" @onclick="() => DeleteMcpServerAsync(s.Name)">Xóa</button>
+                                </div>
+                            }
+                        }
+                        <div class="actions" style="margin-top:6px;">
+                            <input placeholder="Tên MCP" style="flex:1; min-width:80px;" @bind="newMcpName" />
+                            <input placeholder="https://.../mcp" style="flex:2; min-width:140px;" @bind="newMcpUrl" />
+                            <button class="mbtn small success" @onclick="AddMcpServerAsync">+ Nối MCP</button>
+                        </div>
+                        @if (!string.IsNullOrEmpty(mcpMsg))
+                        {
+                            <div style="color:var(--navy2); margin-top:4px;">@mcpMsg</div>
+                        }
+                    </details>
+                </div>
+            }
+
+            <div class="chat-open-full">
+                <a class="chat-open-full-link" href="/ai-history" @onclick="Toggle">
+                    💬 Mở trang Trò chuyện với AI →
+                </a>
+            </div>
+
+            <div class="chat-log">
+                @if (history.Count == 0)
+                {
+                    <div class="notice" style="font-size:12px;">
+                        Trợ lý AI đã nắm toàn bộ dữ liệu năm học và danh mục. Hỏi cách thao tác hoặc nhờ AI thực hiện trực tiếp.
+                    </div>
+                }
+                @foreach (var m in history)
+                {
+                    <div class="msg @(m.Role == "user" ? "me" : "bot")">
+                        <div class="msg-head">
+                            <b>@(m.Role == "user" ? "Cán bộ" : "AI Agent")</b>
+                            @if (m.Role != "user")
+                            {
+                                <button class="msg-speak" title="Nghe giọng tiếng Việt" @onclick="() => SpeakTextAsync(m.Content)">🔊</button>
+                            }
+                        </div>
+                        <span>@m.Content</span>
+                        @if (m.Role != "user" && m.SuggestedAction is not null)
+                        {
+                            <div class="msg-action-bar">
+                                @if (!m.ActionExecuted)
+                                {
+                                    <button class="mbtn small primary" disabled="@busy" @onclick="() => ExecuteActionAsync(m)">▶ Thực hiện: @m.SuggestedAction.Label</button>
+                                }
+                                else
+                                {
+                                    <span class="tag green">✓ Đã thực hiện</span>
+                                }
+                            </div>
+                        }
+                        @if (m.Traces.Any(t => t.IsWrite))
+                        {
+                            <details class="agent-tools">
+                                <summary>@m.Traces.Count(t => t.IsWrite) thao tác đã thực hiện</summary>
+                                @foreach (var t in m.Traces.Where(t => t.IsWrite))
+                                {
+                                    <div>@(t.Success ? "✓" : "✖") @t.Summary</div>
+                                }
+                            </details>
+                        }
+                    </div>
+                }
+            </div>
+
+            @if (warnings.Count > 0)
+            {
+                <details class="chat-warn">
+                    <summary>Cảnh báo từ bộ kiểm tra <span class="tag red">@warnings.Count</span></summary>
+                    @foreach (var w in warnings)
+                    {
+                        <div>@w</div>
+                    }
+                </details>
+            }
+
+            @if (mutated)
+            {
+                <div class="notice good pickhint" style="font-size:12px;">
+                    <span>MCP Agent đã cập nhật dữ liệu CSDL.</span>
+                    <button class="mbtn small primary" @onclick="RefreshPage">↻ Tải lại màn hình</button>
+                </div>
+            }
+
+            @if (!string.IsNullOrEmpty(status))
+            {
+                <div class="notice @(hasError ? "warn" : "")" style="font-size:12px;" role="status">@status</div>
+            }
+        </div>
+
+        <div class="chat-foot">
+            <textarea maxlength="1500" placeholder="Hỏi trợ lý AI (luôn sẵn sàng)..." @bind="question" @bind:event="oninput" @onkeydown="HandleKeyDown" disabled="@busy"></textarea>
+            <button class="mbtn primary" disabled="@(busy || string.IsNullOrWhiteSpace(question))" @onclick="Ask">
+                @(busy ? "Đang xử lý…" : "Gửi lệnh")
+            </button>
+        </div>
+    </section>
+}
+<button class="chat-fab" aria-label="Mở hoặc đóng trợ lý" @onclick="Toggle"><span>🤖</span> Trợ lý</button>
+</div>
+
+@code {
+    private sealed class ChatEntry
+    {
+        public string Role { get; set; } = "";
+        public string Content { get; set; } = "";
+        public DateTime Timestamp { get; set; }
+        public List<AgentToolTrace> Traces { get; set; } = new();
+        public DeXuatThucHienAi? SuggestedAction { get; set; }
+        public bool ActionExecuted { get; set; }
+    }
+
+    [CascadingParameter] private Task<AuthenticationState>? Auth { get; set; }
+    private List<AcademicTerm> terms = new();
+    private List<TimetableVersion> versions = new();
+    private List<ChatEntry> history = new();
+    private List<PhienChatAi> savedSessions = new();
+    private List<string> warnings = new(), availableModels = new();
+    private List<McpToolDefinition> mcpTools = new();
+    private IReadOnlyList<McpResourceDefinition> mcpResources = Array.Empty<McpResourceDefinition>();
+    private List<McpServerConfig> extServers = new();
+    private int term, version;
+    private bool open, busy, showConfig, showHistory, connOk, mutated, hasError, voiceEnabled = true, coachPending;
+    private string question = "", status = "", connStatus = "", endpointUrl = "", selectedModel = "", newMcpName = "", newMcpUrl = "", mcpMsg = "", coachMessage = "", historyQuery = "", renameText = "";
+    private string? currentSessionId, renamingSessionId;
+    private ThongBaoBuocAi? coachStep;
+
+    protected override void OnInitialized()
+    {
+        endpointUrl = AiConfig.BaseUrl;
+        selectedModel = AiConfig.Model;
+        HuongDan.KhiCoHuongDan += XuLyHuongDanAsync;
+    }
+
+    public void Dispose() => HuongDan.KhiCoHuongDan -= XuLyHuongDanAsync;
+
+    private async Task XuLyHuongDanAsync(ThongBaoBuocAi tb)
+    {
+        coachStep = tb;
+        coachPending = true;
+        coachMessage = tb.ChiTiet;
+        if (tb.TermId > 0) term = tb.TermId;
+        if (tb.VersionId > 0) version = tb.VersionId;
+        await InvokeAsync(StateHasChanged);
+
+        var line = await Agent.TaoLoiHuongDanBuocTiepAsync(tb);
+        coachMessage = line;
+        coachPending = false;
+        await InvokeAsync(StateHasChanged);
+
+        if (voiceEnabled) await SpeakTextAsync(line);
+    }
+
+    private async Task SpeakTextAsync(string text)
+    {
+        try { await JS.InvokeVoidAsync("qlVoice.speak", text); }
+        catch { }
+    }
+
+    private async Task ToggleVoice()
+    {
+        voiceEnabled = !voiceEnabled;
+        if (!voiceEnabled)
+        {
+            try { await JS.InvokeVoidAsync("qlVoice.stop"); }
+            catch { }
+        }
+        else if (!string.IsNullOrWhiteSpace(coachMessage))
+        {
+            await SpeakTextAsync(coachMessage);
+        }
+    }
+
+    private async Task DismissCoach()
+    {
+        coachStep = null;
+        try { await JS.InvokeVoidAsync("qlVoice.stop"); }
+        catch { }
+    }
+
+    private async Task GoNextStep()
+    {
+        if (coachStep is null) return;
+        var dest = coachStep.DuongDanTiep;
+        await DismissCoach();
+        Nav.NavigateTo(dest);
+    }
+
+    private async Task OpenChatFromCoachAsync()
+    {
+        coachStep = null;
+        if (!open) await Toggle();
+    }
+
+    private async Task Toggle()
+    {
+        open = !open;
+        if (open && terms.Count == 0)
+        {
+            terms = await Catalog.LayDanhSachNamHocAsync();
+            term = (terms.FirstOrDefault(t => t.IsCurrent) ?? terms.FirstOrDefault())?.Id ?? 0;
+            await LoadVersions();
+            await RefreshMcpStatusAsync();
+            var check = await Agent.KiemTraKetNoiAsync();
+            connOk = check.Ok;
+            availableModels = check.Models;
+            if (!string.IsNullOrEmpty(check.SelectedModel)) selectedModel = check.SelectedModel;
+            connStatus = check.Status;
+        }
+        if (open) LoadHistoryList();
+    }
+
+    private void ToggleHistory()
+    {
+        showHistory = !showHistory;
+        if (showHistory) { showConfig = false; LoadHistoryList(); }
+    }
+
+    private void LoadHistoryList() => savedSessions = LichSuChat.TimKiem(historyQuery);
+
+    private void NewConversation()
+    {
+        currentSessionId = null;
+        Clear();
+        showHistory = false;
+    }
+
+    private void LoadSession(PhienChatAi s)
+    {
+        currentSessionId = s.Id;
+        if (s.TermId > 0 && terms.Any(t => t.Id == s.TermId)) term = s.TermId;
+        if (s.VersionId > 0 && versions.Any(v => v.Id == s.VersionId)) version = s.VersionId;
+        history = s.Messages.Select(m => new ChatEntry
+        {
+            Role = m.Role,
+            Content = m.Content,
+            Timestamp = m.Timestamp,
+            Traces = m.Traces,
+            SuggestedAction = m.SuggestedAction,
+            ActionExecuted = m.ActionExecuted
+        }).ToList();
+        warnings.Clear();
+        mutated = false;
+        status = $"Đang xem lại phiên lúc {s.UpdatedAt.ToLocalTime():dd/MM/yyyy HH:mm}";
+        showHistory = false;
+    }
+
+    private void DeleteSession(string id)
+    {
+        if (renamingSessionId == id) CancelRename();
+        LichSuChat.XoaPhien(id);
+        if (currentSessionId == id) NewConversation();
+        LoadHistoryList();
+    }
+
+    private void StartRename(PhienChatAi s)
+    {
+        renamingSessionId = s.Id;
+        renameText = s.Title;
+    }
+
+    private void CancelRename()
+    {
+        renamingSessionId = null;
+        renameText = "";
+    }
+
+    private void SaveRename(string id)
+    {
+        if (string.IsNullOrWhiteSpace(renameText)) return;
+        LichSuChat.CapNhatTieuDe(id, renameText, aiTitled: true);
+        CancelRename();
+        LoadHistoryList();
+    }
+
+    private void HandleRenameKeyDown(KeyboardEventArgs e, string id)
+    {
+        if (e.Key == "Enter") SaveRename(id);
+        else if (e.Key == "Escape") CancelRename();
+    }
+
+    private async Task ToggleConfigAsync()
+    {
+        showConfig = !showConfig;
+        if (showConfig) { showHistory = false; await RefreshMcpStatusAsync(); }
+    }
+
+    private async Task RefreshMcpStatusAsync()
+    {
+        var (userId, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+        var info = await Agent.LayTrangThaiMcpAsync(new McpContext(term, version, userId));
+        mcpTools = info.Tools;
+        mcpResources = info.Resources;
+        extServers = info.ExternalServers;
+    }
+
+    private async Task AddMcpServerAsync()
+    {
+        var res = McpClient.LuuMayChu(new McpServerConfig(newMcpName, newMcpUrl));
+        mcpMsg = res.Message;
+        if (res.Ok) { newMcpName = newMcpUrl = ""; await RefreshMcpStatusAsync(); }
+    }
+
+    private async Task DeleteMcpServerAsync(string name)
+    {
+        McpClient.XoaMayChu(name);
+        mcpMsg = $"Đã xóa MCP Server '{name}'.";
+        await RefreshMcpStatusAsync();
+    }
+
+    private void Clear() { history.Clear(); warnings.Clear(); status = ""; mutated = false; hasError = false; }
+
+    private async Task LoadVersions()
+    {
+        Clear();
+        currentSessionId = null;
+        var all = await Versions.LayDanhSachPhienBanAsync(term);
+        var main = all.Where(v => v.Status != TimetableStatus.Archived && v.ParentVersionId == null).OrderByDescending(v => v.Id).ToList();
+        versions = main.Count > 0 ? main : all.Where(v => v.Status != TimetableStatus.Archived).OrderByDescending(v => v.Id).ToList();
+        var preferred = await Reports.LayMaPhienBanHienThiAsync(term);
+        version = preferred.HasValue && versions.Any(v => v.Id == preferred.Value) ? preferred.Value : (versions.FirstOrDefault()?.Id ?? 0);
+    }
+
+    private async Task SaveAndTestEndpointAsync()
+    {
+        var saved = AiConfig.CapNhat(endpointUrl, selectedModel);
+        if (!saved.Ok) { connOk = false; connStatus = saved.Message; return; }
+        var check = await Agent.KiemTraKetNoiAsync();
+        connOk = check.Ok;
+        availableModels = check.Models;
+        if (!string.IsNullOrEmpty(check.SelectedModel))
+        {
+            selectedModel = check.SelectedModel;
+            AiConfig.CapNhat(endpointUrl, selectedModel);
+        }
+        connStatus = check.Status;
+    }
+
+    private async Task ResetLocalEndpointAsync()
+    {
+        endpointUrl = "http://127.0.0.1:11434";
+        selectedModel = "ql-daotao-agent";
+        await SaveAndTestEndpointAsync();
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey && !busy && !string.IsNullOrWhiteSpace(question))
+            await Ask();
+    }
+
+    private void RefreshPage() => Nav.NavigateTo(Nav.Uri, forceLoad: true);
+
+    private async Task<string> PersistMessageAsync(
+        string role, string content, string? model, List<AgentToolTrace> traces, DateTime timestamp,
+        int? termOverride = null, int? versionOverride = null, string? sessionOverride = null,
+        DeXuatThucHienAi? suggestedAction = null)
+    {
+        var (userId, _, fullName, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+        int tId = termOverride ?? term;
+        int vId = versionOverride ?? version;
+        var year = terms.FirstOrDefault(t => t.Id == tId)?.AcademicYear ?? (tId > 0 ? tId.ToString() : "Hệ thống");
+        var ver = vId > 0 ? (versions.FirstOrDefault(v => v.Id == vId)?.Name ?? $"Phiên bản #{vId}") : "Tổng quan hệ thống";
+        var savedId = LichSuChat.LuuTinNhan(sessionOverride ?? currentSessionId, userId, fullName, tId, year, vId, ver,
+            new TinNhanChatAi(role, content, timestamp, model, traces, suggestedAction, false));
+        currentSessionId = savedId;
+        return savedId;
+    }
+
+    private async Task DatTieuDeAiAsync(string sessionId, string cauHoi, string traLoi)
+    {
+        var title = await Agent.TaoTieuDeHoiThoaiAsync(cauHoi, traLoi);
+        LichSuChat.CapNhatTieuDe(sessionId, title, aiTitled: true);
+    }
+
+    private async Task Ask()
+    {
+        if (busy || string.IsNullOrWhiteSpace(question)) return;
+        busy = true; status = ""; hasError = false;
+        var q = question.Trim();
+        question = "";
+        var userTs = DateTime.UtcNow;
+        history.Add(new ChatEntry { Role = "user", Content = q, Timestamp = userTs });
+        var activeSessionId = await PersistMessageAsync("user", q, null, new(), userTs);
+        try
+        {
+            var (userId, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+            var promptHistory = history.Select(x => (x.Role, x.Content)).ToList();
+            var res = await Agent.XuLyYeuCauAsync(term, version, userId, promptHistory, thucThiTuDong: false);
+            if (!string.IsNullOrEmpty(res.Error))
+            {
+                hasError = true;
+                status = res.Error;
+                return;
+            }
+            if (res.ResolvedTermId > 0) term = res.ResolvedTermId;
+            if (res.ResolvedVersionId > 0) version = res.ResolvedVersionId;
+            var botTs = DateTime.UtcNow;
+            history.Add(new ChatEntry { Role = "assistant", Content = res.Reply, Timestamp = botTs, Traces = res.Traces, SuggestedAction = res.SuggestedAction });
+            await PersistMessageAsync("assistant", res.Reply, res.ModelUsed, res.Traces, botTs, res.ResolvedTermId, res.ResolvedVersionId, activeSessionId, res.SuggestedAction);
+            if (LichSuChat.LayTheoId(activeSessionId)?.AiTitled != true)
+                _ = DatTieuDeAiAsync(activeSessionId, q, res.Reply);
+            if (showHistory) LoadHistoryList();
+            warnings = res.Warnings;
+            if (res.DataMutated) mutated = true;
+            status = $"Model: {res.ModelUsed}";
+            if (voiceEnabled && res.Reply.Length <= 280)
+                await SpeakTextAsync(res.Reply);
+        }
+        finally { busy = false; }
+    }
+
+    private async Task ExecuteActionAsync(ChatEntry entry)
+    {
+        if (busy || entry.SuggestedAction is null) return;
+        busy = true; status = ""; hasError = false;
+        var cmd = entry.SuggestedAction.Command;
+        var execPrompt = $"Người dùng vừa bấm nút Thực hiện ({entry.SuggestedAction.Label}). Hãy thực hiện ngay: {cmd}";
+        try
+        {
+            var (userId, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+            var promptHistory = history.Select(x => (x.Role, x.Content)).Append(("user", execPrompt)).ToList();
+            var res = await Agent.XuLyYeuCauAsync(term, version, userId, promptHistory, thucThiTuDong: true);
+            if (!string.IsNullOrEmpty(res.Error))
+            {
+                hasError = true;
+                status = res.Error;
+                return;
+            }
+            entry.ActionExecuted = true;
+            if (currentSessionId is not null)
+                LichSuChat.DanhDauDaThucHien(currentSessionId, entry.Timestamp);
+            if (res.ResolvedTermId > 0) term = res.ResolvedTermId;
+            if (res.ResolvedVersionId > 0) version = res.ResolvedVersionId;
+            var botTs = DateTime.UtcNow;
+            history.Add(new ChatEntry { Role = "assistant", Content = res.Reply, Timestamp = botTs, Traces = res.Traces });
+            await PersistMessageAsync("assistant", res.Reply, res.ModelUsed, res.Traces, botTs, res.ResolvedTermId, res.ResolvedVersionId, currentSessionId);
+            warnings = res.Warnings;
+            if (res.DataMutated) mutated = true;
+            status = res.DataMutated ? "Đã thực hiện thay đổi trên hệ thống." : $"Model: {res.ModelUsed}";
+            if (voiceEnabled && res.Reply.Length <= 280)
+                await SpeakTextAsync(res.Reply);
+        }
+        finally { busy = false; }
+    }
+}

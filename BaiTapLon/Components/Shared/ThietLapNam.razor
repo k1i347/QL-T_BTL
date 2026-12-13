@@ -1,0 +1,32 @@
+@using BaiTapLon.Data
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<UngDungDbContext> Factory
+@inject DichVuQuanLyDanhMuc Catalog
+<details><summary>Thêm năm học</summary><div class="field"><label>Niên khóa<input @bind="year" maxlength="30" /></label>
+<label>Thứ Hai đầu năm học<input type="date" @bind="start" /></label>
+<button class="mbtn" @onclick="Create">Thêm năm học 52 tuần</button></div></details>
+<details><summary>Khóa phòng theo thời gian</summary><div class="field">
+<select aria-label="Phòng" @bind="room">@foreach(var r in rooms){<option value="@r.Id">@r.Code · @r.Name</option>}</select>
+<label>Từ ngày<input type="date" @bind="from"/></label><label>Đến ngày<input type="date" @bind="to"/></label>
+<label>Từ tiết<input type="number" min="1" @bind="p1"/></label><label>Đến tiết<input type="number" min="1" @bind="p2"/></label>
+<input placeholder="Lý do khóa phòng" @bind="reason"/><button class="mbtn" @onclick="Block">Khóa phòng</button>
+@foreach(var x in closures){ <div>@rooms.FirstOrDefault(r=>r.Id==x.RoomId)?.Code · @x.FromDate.ToShortDateString() – @x.ToDate.ToShortDateString() · tiết @x.FromPeriod–@x.ToPeriod · @x.Reason <button class="mbtn small" @onclick="() => Unblock(x.Id)">Mở khóa</button></div> }
+</div></details><span role="status">@msg</span>
+@code{
+ [Parameter] public int Nam {get;set;}
+ [Parameter] public EventCallback<int> KhiThemNam {get;set;}
+ private int previous=-1,room,p1=1,p2=8;
+ private string year="",reason="",msg="";
+ private DateTime start=DateTime.Today,from=DateTime.Today,to=DateTime.Today;
+ private List<Room> rooms=new(); private List<RoomClosure> closures=new();
+ protected override async Task OnParametersSetAsync(){if(previous==Nam)return; previous=Nam;rooms=await Catalog.LayDanhSachPhongHocAsync(); room=rooms.FirstOrDefault()?.Id??0;await Load();}
+ private async Task Load(){await using var db=await Factory.CreateDbContextAsync();closures=await db.RoomClosures.Where(x=>x.AcademicTermId==Nam).OrderBy(x=>x.FromDate).ToListAsync();}
+ private async Task Create(){
+ if(string.IsNullOrWhiteSpace(year)||start.DayOfWeek!=DayOfWeek.Monday || (await Catalog.LayDanhSachNamHocAsync()).Any(x=>x.AcademicYear==year.Trim())){msg="Nhập niên khóa mới và ngày bắt đầu là thứ Hai.";return;}
+ var term=new AcademicTerm{AcademicYear=year.Trim(),Name="Cả năm học",StartDate=start,EndDate=start.AddDays(363),TotalWeeks=52};
+ await Catalog.LuuNamHocAsync(term); await KhiThemNam.InvokeAsync(term.Id);msg="Đã thêm năm học vào Danh mục.";}
+ private async Task Block(){await using var db=await Factory.CreateDbContextAsync();var term=await db.AcademicTerms.FindAsync(Nam);
+ if(term==null||room==0||from>to||from<term.StartDate||to>term.EndDate||p1<1||p2<p1||p2>8||string.IsNullOrWhiteSpace(reason)){msg="Kiểm tra phòng, ngày trong năm học, khoảng tiết và lý do.";return;}
+ db.RoomClosures.Add(new(){RoomId=room,AcademicTermId=Nam,FromDate=from,ToDate=to,FromPeriod=p1,ToPeriod=p2,Reason=reason});await db.SaveChangesAsync();await Load();msg="Đã khóa phòng.";}
+ private async Task Unblock(int id){await using var db=await Factory.CreateDbContextAsync();await db.RoomClosures.Where(x=>x.Id==id && x.AcademicTermId==Nam).ExecuteDeleteAsync();await Load();}
+}

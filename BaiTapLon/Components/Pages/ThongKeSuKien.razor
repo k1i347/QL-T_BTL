@@ -1,0 +1,288 @@
+﻿@page "/event-report"
+@attribute [Authorize(Roles="Admin")]
+@using BaiTapLon.Data
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<UngDungDbContext> Factory
+@inject DichVuQuanLyDanhMuc Catalog
+@inject DichVuDaoTaoVaRangBuoc Training
+@inject DichVuTraCuuVaBaoCao Reports
+@inject DieuChinhLich Edits
+
+<PageTitle>Thống kê sự kiện/nhiệm vụ đột xuất</PageTitle>
+
+<div class="pagehead">
+    <div>
+        <h1>Thống kê sự kiện/nhiệm vụ đột xuất &amp; Lịch bận giảng viên</h1>
+        <p>Theo dõi tập trung các sự kiện đột xuất và đăng ký lịch bận của giảng viên có thể gây xung đột lịch học/thi.</p>
+    </div>
+    <span class="tag blue">@Filtered.Count() bản ghi</span>
+</div>
+
+@if (!string.IsNullOrEmpty(msg))
+{
+    <div class="notice @(msgOk ? "good" : "bad") mb-3">@msg</div>
+}
+
+<section class="mcard cardbody">
+    <div class="toolbar">
+        <select class="search fit" aria-label="Năm học" @bind="term" @bind:after="Load">
+            @foreach (var t in terms) { <option value="@t.Id">@t.AcademicYear</option> }
+        </select>
+        <select class="search fit" aria-label="Phân loại" @bind="kindFilter">
+            <option value="">Tất cả loại</option>
+            <option value="event">Sự kiện / nhiệm vụ đột xuất</option>
+            <option value="busy">Lịch bận giảng viên</option>
+        </select>
+        <input class="search" placeholder="Sự kiện / lý do bận" @bind="name" @bind:event="oninput" />
+        <input class="search" placeholder="Lớp" @bind="group" @bind:event="oninput" />
+        <input class="search" placeholder="Môn học" @bind="subject" @bind:event="oninput" />
+        <input class="search" placeholder="Giảng viên" @bind="teacher" @bind:event="oninput" />
+        <label class="inline-field">Ngày xảy ra <input class="search fit" type="date" @bind="date" /></label>
+    </div>
+    <div class="tablewrap">
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Loại &amp; Trạng thái</th>
+                    <th>Sự kiện / Lý do</th>
+                    <th>Lớp bị ảnh hưởng</th>
+                    <th>Môn học</th>
+                    <th>Ngày / Khung giờ</th>
+                    <th>Giảng viên</th>
+                    <th>Thao tác</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in Filtered)
+                {
+                    <tr>
+                        <td>
+                            @if (r.IsTeacherBusy)
+                            {
+                                <span class="tag amber">Lịch bận GV</span>
+                                <div class="mt-1">
+                                    <span class="tag @(r.IsApproved ? "green" : "red")">@(r.IsApproved ? "Đã duyệt" : "Chờ duyệt")</span>
+                                    @if (r.ConflictCount > 0)
+                                    {
+                                        <span class="tag red">⚠ @r.ConflictCount buổi trùng</span>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <span class="tag blue">Sự kiện đột xuất</span>
+                            }
+                        </td>
+                        <td>@r.Title<br /><small class="muted">@r.Details</small></td>
+                        <td>@(string.IsNullOrWhiteSpace(r.ClassName) ? "—" : r.ClassName)</td>
+                        <td>@(string.IsNullOrWhiteSpace(r.SubjectName) ? "—" : r.SubjectName)</td>
+                        <td>
+                            @if (r.EventDate.HasValue)
+                            {
+                                <span>@r.EventDate.Value.ToString("dd/MM/yyyy")</span>
+                            }
+                            else
+                            {
+                                <span>@r.DateLabel</span>
+                            }
+                            @if (!string.IsNullOrEmpty(r.PeriodText))
+                            {
+                                <br /><small class="muted">@r.PeriodText</small>
+                            }
+                        </td>
+                        <td>@r.TeacherName</td>
+                        <td>
+                            <div class="actions">
+                                @if (r.IsTeacherBusy)
+                                {
+                                    @if (!r.IsApproved && r.UnavailabilityId.HasValue)
+                                    {
+                                        <button class="mbtn small primary" @onclick="() => ApproveBusyAsync(r.UnavailabilityId.Value)">Duyệt</button>
+                                    }
+                                    @if (r.ConflictCount > 0)
+                                    {
+                                        <a class="mbtn small amber" href="/timetable-manage">Sửa lịch</a>
+                                    }
+                                }
+                                <button class="mbtn small danger" @onclick="() => DeleteRowAsync(r)">Xóa</button>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (!Filtered.Any()) { <div class="notice">Chưa có sự kiện hoặc lịch bận giảng viên nào phù hợp.</div> }
+</section>
+
+@code {
+    private sealed class DongSuKien
+    {
+        public bool IsTeacherBusy { get; init; }
+        public int? ScheduleChangeId { get; init; }
+        public int? EventId { get; init; }
+        public int? UnavailabilityId { get; init; }
+        public string Title { get; init; } = "";
+        public string Details { get; init; } = "";
+        public string ClassName { get; init; } = "";
+        public string SubjectName { get; init; } = "";
+        public string TeacherName { get; init; } = "";
+        public DateTime? EventDate { get; init; }
+        public string DateLabel { get; init; } = "";
+        public string PeriodText { get; init; } = "";
+        public int DayOfWeek { get; init; }
+        public bool IsApproved { get; init; }
+        public int ConflictCount { get; init; }
+        public DateTime SortKey { get; init; }
+    }
+
+    [CascadingParameter] private Task<AuthenticationState>? Auth { get; set; }
+    private int term;
+    private List<AcademicTerm> terms = new();
+    private List<DongSuKien> rows = new();
+    private string kindFilter = "", name = "", group = "", subject = "", teacher = "", msg = "";
+    private bool msgOk;
+    private DateTime? date;
+
+    private IEnumerable<DongSuKien> Filtered => rows
+        .Where(x => (kindFilter == "" || (kindFilter == "busy" ? x.IsTeacherBusy : !x.IsTeacherBusy))
+                 && Has(x.Title + " " + x.Details, name)
+                 && Has(x.ClassName, group)
+                 && Has(x.SubjectName, subject)
+                 && Has(x.TeacherName, teacher)
+                 && (!date.HasValue || (x.EventDate.HasValue
+                     ? x.EventDate.Value.Date == date.Value.Date
+                     : x.IsTeacherBusy && x.DayOfWeek == (date.Value.DayOfWeek == System.DayOfWeek.Sunday ? 8 : (int)date.Value.DayOfWeek + 1))))
+        .OrderByDescending(x => x.SortKey);
+
+    private static bool Has(string s, string find) => string.IsNullOrEmpty(find) || s.Contains(find, StringComparison.CurrentCultureIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        terms = await Catalog.LayDanhSachNamHocAsync();
+        term = (terms.FirstOrDefault(t => t.IsCurrent) ?? terms.FirstOrDefault())?.Id ?? 0;
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        rows = new();
+        await using var db = await Factory.CreateDbContextAsync();
+        var termEntity = await db.AcademicTerms.AsNoTracking().FirstOrDefaultAsync(t => t.Id == term);
+
+        var changes = await db.ScheduleChanges
+            .Where(x => x.EventId != null && db.TimetableVersions.Any(v => v.AcademicTermId == term && v.Id == x.VersionId))
+            .ToListAsync();
+        foreach (var c in changes)
+        {
+            rows.Add(new DongSuKien
+            {
+                IsTeacherBusy = false,
+                ScheduleChangeId = c.Id,
+                EventId = c.EventId,
+                Title = c.Title,
+                Details = c.Details,
+                ClassName = c.ClassName,
+                SubjectName = c.SubjectName,
+                TeacherName = c.TeacherName,
+                EventDate = c.EventDate,
+                SortKey = c.EventDate
+            });
+        }
+
+        var legacy = await db.EmergencyEvents.AsNoTracking()
+            .Where(x => x.AcademicTermId == term && !db.ScheduleChanges.Any(c => c.EventId == x.Id))
+            .Include(x => x.AffectedClasses).ThenInclude(c => c.ClassGroup)
+            .Include(x => x.Proposals).ThenInclude(p => p.AffectedSlot).ThenInclude(s => s!.Subject)
+            .Include(x => x.Proposals).ThenInclude(p => p.AffectedSlot).ThenInclude(s => s!.Teacher)
+            .ToListAsync();
+        foreach (var ev in legacy)
+        {
+            foreach (var c in ev.AffectedClasses)
+            {
+                var slots = ev.Proposals.Select(p => p.AffectedSlot).Where(s => s?.ClassGroupId == c.ClassGroupId).DistinctBy(s => s!.Id).DefaultIfEmpty();
+                foreach (var s in slots)
+                {
+                    rows.Add(new DongSuKien
+                    {
+                        IsTeacherBusy = false,
+                        EventId = ev.Id,
+                        Title = ev.Title,
+                        Details = ev.Reason,
+                        ClassName = c.ClassGroup?.Code ?? "",
+                        SubjectName = s?.Subject?.Name ?? "",
+                        TeacherName = s?.Teacher?.FullName ?? "",
+                        EventDate = ev.EventDate,
+                        SortKey = ev.EventDate
+                    });
+                }
+            }
+        }
+
+        var busyList = await Training.LayLichBanGiaoVienAsync(term);
+        int? activeVerId = term > 0 ? await Reports.LayMaPhienBanHienThiAsync(term) : null;
+        var activeSlots = (activeVerId.HasValue && term > 0)
+            ? (await Reports.LayDuLieuThoiKhoaBieuNamAsync(term, maPhienBanCuThe: activeVerId.Value)).DanhSachBuoiHoc
+                .Where(s => s.Status != SlotStatus.CancelledByEvent).ToList()
+            : new List<ScheduleSlot>();
+
+        foreach (var lb in busyList)
+        {
+            var matched = termEntity is null
+                ? new List<ScheduleSlot>()
+                : activeSlots.Where(s => s.TeacherId == lb.TeacherId &&
+                    BoKiemTraXungDotLich.KhopLichBan(lb, termEntity, s.WeekNumber, s.DayOfWeek, s.StartPeriod, s.PeriodCount)).ToList();
+
+            var classList = string.Join(", ", matched.Select(s => s.ClassGroup?.Code).Where(x => !string.IsNullOrEmpty(x)).Distinct().Take(4));
+            var subList = string.Join(", ", matched.Select(s => s.Subject?.ShortCode ?? s.Subject?.Name).Where(x => !string.IsNullOrEmpty(x)).Distinct().Take(3));
+
+            rows.Add(new DongSuKien
+            {
+                IsTeacherBusy = true,
+                UnavailabilityId = lb.Id,
+                Title = "Đăng ký lịch bận giáo viên",
+                Details = string.IsNullOrWhiteSpace(lb.Reason) ? "Giáo viên báo bận" : lb.Reason,
+                ClassName = classList,
+                SubjectName = subList,
+                TeacherName = lb.Teacher?.FullName ?? $"GV#{lb.TeacherId}",
+                EventDate = lb.SpecificDate,
+                DateLabel = $"Hằng tuần · {HienThiNhanTiengViet.LayTenThu(lb.DayOfWeek)}",
+                PeriodText = $"Tiết {lb.StartPeriod}–{lb.EndPeriod}",
+                DayOfWeek = lb.DayOfWeek,
+                IsApproved = lb.IsApproved,
+                ConflictCount = matched.Count,
+                SortKey = lb.SpecificDate ?? (termEntity?.StartDate.Date.AddDays(lb.DayOfWeek - 2) ?? DateTime.Today)
+            });
+        }
+    }
+
+    private async Task ApproveBusyAsync(int unavailabilityId)
+    {
+        var res = await Training.DuyetLichBanGiaoVienAsync(unavailabilityId, true);
+        msgOk = res.ThanhCong;
+        msg = res.ThongBao;
+        if (res.ThanhCong) await Load();
+    }
+
+    private async Task DeleteRowAsync(DongSuKien r)
+    {
+        if (r.IsTeacherBusy && r.UnavailabilityId.HasValue)
+        {
+            var resBusy = await Training.XoaLichBanGiaoVienAsync(r.UnavailabilityId.Value);
+            msgOk = resBusy.ThanhCong;
+            msg = resBusy.ThongBao;
+            if (resBusy.ThanhCong) await Load();
+            return;
+        }
+
+        var (userId, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+        var res = r.EventId.HasValue
+            ? await Edits.XoaSuKienDotXuat(r.EventId.Value, userId)
+            : r.ScheduleChangeId.HasValue
+                ? await Edits.XoaLichSuThayDoi(r.ScheduleChangeId.Value, userId)
+                : KetQuaXuLy.Loi("Không xác định được bản ghi cần xóa.");
+        msgOk = res.ThanhCong;
+        msg = res.ThongBao;
+        if (res.ThanhCong) await Load();
+    }
+}

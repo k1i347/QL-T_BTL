@@ -1,4 +1,4 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 @inject DichVuQuyTrinhThoiKhoaBieu DichVuQuyTrinh
 @inject NavigationManager DieuHuong
 
@@ -42,6 +42,7 @@
                     @Body
                 </section>
 
+                @if (context.User.IsInRole("Admin")) { <TroLyLich /> }
                 <footer class="app-footer">
                     HỌC VIỆN AN NINH NHÂN DÂN · HỆ THỐNG QUẢN LÝ ĐÀO TẠO &amp; XẾP LỊCH HỌC (SQL SERVER / SSMS)
                 </footer>
@@ -81,7 +82,10 @@
                 "catalog" => "Quản lý Danh mục",
                 "training" => "Quản lý đào tạo",
                 "scheduler" => "Xếp lịch Tự động",
-                "timetable-manage" => "Sửa lịch, Phê duyệt & Lưu vết",
+                "timetable-manage" => "Sửa lịch học/thi",
+                "room-manage" => "Sửa lịch phòng học",
+                "rooms" => "Lịch hội trường",
+                "event-report" => "Thống kê sự kiện/nhiệm vụ đột xuất",
                 "emergency" => "Sự kiện đột xuất & Học bù",
                 "reports" => "Báo cáo tổng kết",
                 "users" => "Người dùng & Phân quyền",

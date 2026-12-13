@@ -1,4 +1,4 @@
-@* Biểu mẫu hiển thị Thời khóa biểu cả năm 52 tuần theo chuẩn Học viện An ninh nhân dân (dùng chung cho Lớp học & Giáo viên) *@
+﻿@* Biểu mẫu hiển thị Thời khóa biểu cả năm 52 tuần theo chuẩn Học viện An ninh nhân dân (dùng chung cho Lớp học & Giáo viên) *@
 
 @if (DuLieu is null || DuLieu.NamHoc is null)
 {
@@ -148,14 +148,14 @@ else
                         <th colspan="4">4</th>
                         <th colspan="4">5</th>
                         <th colspan="4">6</th>
-                        <th colspan="2">7</th>
+                        <th colspan="4">7</th>
                     </tr>
                     <tr>
                         @for (int thu = 2; thu <= 6; thu++)
                         {
                             <th>S1</th><th>S2</th><th>C1</th><th>C2</th>
                         }
-                        <th>S1</th><th>S2</th>
+                        <th>S1</th><th>S2</th><th>C1</th><th>C2</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -170,7 +170,7 @@ else
 
                             @if (nghiCaTuan is not null)
                             {
-                                <td colspan="22" class="annual-cell-holiday">@nghiCaTuan.Title</td>
+                                <td colspan="24" class="@("annual-cell-holiday" + (Targets != null || Match != null ? " dim" : ""))">@nghiCaTuan.Title</td>
                             }
                             else
                             {
@@ -182,53 +182,32 @@ else
 
                                     if (nghiTrongNgay is not null)
                                     {
-                                        <td class="annual-cell-holiday" style="font-size:10px;">@nghiTrongNgay.Title</td>
+                                        <td class="@("annual-cell-holiday" + (Targets != null || Match != null ? " dim" : ""))" style="font-size:10px;">@nghiTrongNgay.Title</td>
                                     }
                                     else
                                     {
                                         var buoiTrongO = buoiTrongTuan.Where(b => b.DayOfWeek == thu && b.SessionBlock == ca).ToList();
-                                        if (buoiTrongO.Count == 0)
-                                        {
-                                            <td></td>
-                                        }
-                                        else
-                                        {
-                                            var buoiChinh = buoiTrongO[0];
-                                            var lopCss = buoiChinh.Status == SlotStatus.CancelledByEvent
-                                                ? "annual-cell-cancelled"
-                                                : (buoiChinh.IsMakeup ? "annual-cell-makeup" : (buoiChinh.IsExam ? "annual-cell-exam" : "annual-cell-slot"));
-                                            var lopCoTheBam = KhiChonBuoiHoc.HasDelegate ? "clickable" : "";
-                                            var chuThichNoi = $"Tuần {tuanHienTai} - {HienThiNhanTiengViet.LayTenThu(thu)} ({HienThiNhanTiengViet.LayNhanCaHoc(ca)}) | Lớp: {buoiChinh.ClassGroup?.Code} | Môn: {buoiChinh.Subject?.Name} | GV: {buoiChinh.Teacher?.FullName} | Phòng: {buoiChinh.Room?.Code} | {buoiChinh.Notes}";
-
-                                            <td class="@lopCss @lopCoTheBam" title="@chuThichNoi" @onclick="() => XuLyKhiBamBuoiHoc(buoiChinh)">
-                                                @if (buoiChinh.IsExam)
-                                                {
-                                                    <span>Thi @buoiChinh.Subject?.ShortCode</span>
-                                                }
-                                                else
-                                                {
-                                                    <span>@buoiChinh.Subject?.ShortCode @(buoiChinh.PeriodCount)t</span>
-                                                }
-                                                @if (cheDoGiaoVien)
-                                                {
-                                                    <div style="font-size:9.5px;font-weight:normal;color:#1e3a8a;">
-                                                        @buoiChinh.ClassGroup?.Code (@buoiChinh.Room?.Code)
-                                                    </div>
-                                                }
-                                                else if (HienThiPhongTrongCheDoLop)
-                                                {
-                                                    <div style="font-size:9px;font-weight:normal;color:#475569;">@buoiChinh.Room?.Code</div>
-                                                }
-                                                @if (buoiChinh.IsMakeup)
-                                                {
-                                                    <div style="font-size:9px;">(Bù)</div>
-                                                }
-                                                @if (buoiTrongO.Count > 1)
-                                                {
-                                                    <div style="font-size:9px;color:#0f172a;">(+@(buoiTrongO.Count - 1))</div>
-                                                }
-                                            </td>
-                                        }
+                                        var key = (tuanHienTai, thu, ca);
+                                        var target = Targets?.Contains(key) == true;
+                                        var isSelected = Selected != null && buoiTrongO.Any(x => !x.IsOriginalPosition && x.Id == Selected.Id);
+                                        var dim = Targets != null ? (!target && !isSelected) : (Match != null && !buoiTrongO.Any(Match));
+                                        var hasBusyConflict = Edit && BusyConflicts != null && buoiTrongO.Any(x => !x.IsOriginalPosition && x.Status != SlotStatus.CancelledByEvent && BusyConflicts.Contains(x.Id));
+                                        <td class="@((dim ? "dim " : "") + (target ? "target-cell " : "") + (isSelected ? "selected-cell " : "") + (hasBusyConflict && !dim && !target && !isSelected ? "busy-conflict-cell" : ""))" @onclick="() => ChonO.InvokeAsync(key)">
+                                            @foreach (var slot in buoiTrongO)
+                                            {
+                                                var removed = slot.IsOriginalPosition || slot.Status == SlotStatus.CancelledByEvent;
+                                                var busyHit = Edit && !removed && BusyConflicts?.Contains(slot.Id) == true;
+                                                var style = Edit && removed ? "slot-removed"
+                                                    : busyHit ? "slot-busy-conflict"
+                                                    : Edit && (slot.PositionChanged || slot.IsMakeup) ? "slot-moved"
+                                                    : "";
+                                                var busyNote = busyHit && BusyConflictNotes != null && BusyConflictNotes.TryGetValue(slot.Id, out var noteText) ? $" · ⚠ {noteText}" : "";
+                                                <button class="slot-text @style" disabled="@(!CanSelect || !Edit || removed || Targets != null)" title="@($"{slot.Subject?.Name} · {slot.Teacher?.FullName} · {slot.Room?.Code} · tiết {slot.StartPeriod}–{slot.StartPeriod+slot.PeriodCount-1}{busyNote}")" @onclick:stopPropagation @onclick="() => KhiChonBuoiHoc.InvokeAsync(slot)">
+                                                    @(busyHit ? "⚠ " : "")@(slot.IsExam ? "Thi " : "")@slot.Subject?.ShortCode @(slot.PeriodCount)t
+                                                    <small>@(cheDoGiaoVien ? slot.ClassGroup?.Code : (Edit && slot.Teacher != null ? $"{slot.Room?.Code} · {slot.Teacher.Code}" : slot.Room?.Code))</small>
+                                                </button>
+                                            }
+                                        </td>
                                     }
                                 }
                             }
@@ -243,13 +222,7 @@ else
             <div class="col-md-4">
                 <div class="fw-bold fst-italic">Ghi chú:</div>
                 <div>- Cán bộ quản lý đào tạo: Phòng QLĐT.</div>
-                <div>
-                    @if (DuLieu.DanhSachBuoiHoc.Any(b => b.IsExam))
-                    {
-                        <span>- Ô nền vàng: Thi kết thúc | </span>
-                    }
-                    Nền xanh lá: Lịch học bù | Nền đỏ gạch: Hoãn do sự kiện.
-                </div>
+                @if (Edit) { <div class="legend"><span class="tag purple">Ô đang chọn</span><span class="tag amber">Trùng lịch bận GV (cần xếp lại)</span><span class="tag red">Lịch gốc đã dời</span><span class="tag green">Vị trí mới</span><span class="tag blue">Ô có thể chọn</span></div> }
             </div>
             <div class="col-md-4">
                 <table class="annual-form-table">
@@ -287,6 +260,14 @@ else
 }
 
 @code {
+    [Parameter] public bool CanSelect {get;set;}
+    [Parameter] public bool Edit { get; set; }
+    [Parameter] public Func<ScheduleSlot,bool>? Match { get; set; }
+    [Parameter] public HashSet<(int,int,int)>? Targets { get; set; }
+    [Parameter] public ScheduleSlot? Selected { get; set; }
+    [Parameter] public HashSet<int>? BusyConflicts { get; set; }
+    [Parameter] public Dictionary<int, string>? BusyConflictNotes { get; set; }
+    [Parameter] public EventCallback<(int,int,int)> ChonO { get; set; }
     [Parameter] public DuLieuThoiKhoaBieuNam? DuLieu { get; set; }
     [Parameter] public bool HienThiPhongTrongCheDoLop { get; set; } = false;
     [Parameter] public EventCallback<ScheduleSlot> KhiChonBuoiHoc { get; set; }
@@ -298,7 +279,7 @@ else
         (4, 1), (4, 2), (4, 3), (4, 4),
         (5, 1), (5, 2), (5, 3), (5, 4),
         (6, 1), (6, 2), (6, 3), (6, 4),
-        (7, 1), (7, 2)
+        (7, 1), (7, 2), (7, 3), (7, 4)
     };
 
     private Task XuLyKhiBamBuoiHoc(ScheduleSlot buoiHoc)

@@ -1,5 +1,5 @@
-﻿<div class="brand">
-    <img src="/images/logo-hvannd.jpg" alt="Logo Học viện An ninh nhân dân" class="brand-logo" />
+<div class="brand">
+    <img src="/images/logo-hvannd.png" alt="Logo Học viện An ninh nhân dân" class="brand-logo" />
     <div>
         <b>QUẢN LÝ ĐÀO TẠO</b>
         <small>HỌC VIỆN AN NINH NHÂN DÂN</small>
@@ -13,22 +13,12 @@
         <span>Trang chủ</span>
     </NavLink>
 
-    <div class="navlabel">Tra cứu &amp; Kế hoạch</div>
-    <NavLink class="nav-link" href="lookup">
-        <span class="ico">◷</span>
-        <span>Thời khóa biểu</span>
-    </NavLink>
-    <NavLink class="nav-link" href="exams">
-        <span class="ico">✎</span>
-        <span>Lịch thi các lớp</span>
-    </NavLink>
-
     <AuthorizeView Roles="Admin">
         <Authorized>
             <div class="navlabel">Quản lý dữ liệu</div>
             <NavLink class="nav-link" href="catalog">
                 <span class="ico">▤</span>
-                <span>Danh mục (Lớp, GV, Phòng, Môn)</span>
+                <span>Danh mục</span>
             </NavLink>
             <NavLink class="nav-link" href="training">
                 <span class="ico">▥</span>
@@ -42,18 +32,13 @@
             </NavLink>
             <NavLink class="nav-link" href="timetable-manage">
                 <span class="ico">✎</span>
-                <span>Sửa lịch, Duyệt &amp; Lưu vết</span>
+                <span>Sửa lịch học/thi</span>
             </NavLink>
-            <NavLink class="nav-link" href="emergency">
+            <NavLink class="nav-link" href="room-manage">
                 <span class="ico">✦</span>
-                <span>Sự kiện đột xuất &amp; Học bù</span>
+                <span>Sửa lịch phòng học</span>
             </NavLink>
 
-            <div class="navlabel">Báo cáo</div>
-            <NavLink class="nav-link" href="reports">
-                <span class="ico">▧</span>
-                <span>Báo cáo tổng kết &amp; Xuất PDF</span>
-            </NavLink>
         </Authorized>
     </AuthorizeView>
 
@@ -67,12 +52,22 @@
         </Authorized>
     </AuthorizeView>
 
+    <div class="navlabel">Báo cáo</div>
+    <AuthorizeView Roles="Admin"><NavLink class="nav-link" href="event-report">Thống kê sự kiện/nhiệm vụ đột xuất</NavLink></AuthorizeView>
+    <AuthorizeView Roles="Admin"><NavLink class="nav-link" href="reports">Báo cáo tổng kết &amp; Xuất PDF</NavLink></AuthorizeView>
+    <NavLink class="nav-link" href="lookup">Thời khóa biểu</NavLink>
+    <NavLink class="nav-link" href="rooms">Lịch hội trường</NavLink>
+
     <AuthorizeView Roles="Admin">
         <Authorized>
             <div class="navlabel">Hệ thống</div>
             <NavLink class="nav-link" href="users">
                 <span class="ico">♙</span>
                 <span>Người dùng &amp; Phân quyền</span>
+            </NavLink>
+            <NavLink class="nav-link" href="ai-history">
+                <span class="ico">💬</span>
+                <span>Trò chuyện với AI</span>
             </NavLink>
         </Authorized>
     </AuthorizeView>

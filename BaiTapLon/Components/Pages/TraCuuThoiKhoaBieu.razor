@@ -16,7 +16,7 @@
         <p>
             @if (_vaiTroHienTai == UserRole.GiaoVien)
             {
-                <span>Chế độ bảo mật cá nhân: Hiển thị lịch giảng dạy chính khóa các lớp bạn phụ trách (lịch thi xem riêng tại mục Lịch thi các lớp).</span>
+                <span>Lịch giảng dạy và coi thi đã công bố của giảng viên.</span>
             }
             else if (_vaiTroHienTai == UserRole.SinhVien)
             {
@@ -24,16 +24,17 @@
             }
             else
             {
-                <span>Tra cứu lịch học chính khóa 52 tuần theo lớp, giáo viên, phòng học, môn học (chọn giáo viên/môn học sẽ tự lọc mục phù hợp còn lại; lịch thi xem ở mục Lịch thi các lớp).</span>
+                <span>Tra cứu lịch học và thi đã công bố theo lớp, giảng viên, phòng hoặc môn học.</span>
             }
         </p>
     </div>
     <div class="actions">
         <a class="mbtn success" href="@TaoDuongDanXuatTep("pdf")" target="_blank">
-            @(_vaiTroHienTai == UserRole.SinhVien ? "⇩ Tải PDF (Lịch học + Lịch thi)" : "⇩ Tải PDF Lịch học")
+            ⇩ Tải PDF lịch học và thi
         </a>
         <a class="mbtn primary" href="@TaoDuongDanXuatTep("html")" target="_blank">🖨 Biểu mẫu In</a>
         <a class="mbtn" href="@TaoDuongDanXuatTep("csv")" target="_blank">⇩ Xuất CSV</a>
+        <a class="mbtn" href="@TaoDuongDanXuatTep("ics")" target="_blank" title="Đồng bộ sang Google Calendar / Outlook / Apple Calendar">📅 Tải lịch .ICS</a>
     </div>
 </div>
 
@@ -170,7 +171,7 @@ else
                             }
                             <td>@buoi.Room?.Code</td>
                             <td>
-                                <span class="tag @(buoi.IsExam ? "amber" : (buoi.IsMakeup ? "green" : "blue"))">
+                                <span class="tag">
                                     @(buoi.IsExam ? "Thi kết thúc" : (buoi.IsMakeup ? "Học bù" : "Chính khóa"))
                                 </span>
                                 <span class="muted">@buoi.Status.ToLabel()</span>
@@ -199,6 +200,7 @@ else
     private int? _maMonLoc;
     private bool _chiHienThiLichBu;
     private string _cheDoHienThi = "annual";
+    private int? _maPhienBanDangXem;
 
     private List<AcademicTerm> _danhSachNamHoc = new();
     private List<ClassGroup> _danhSachLopHoc = new();
@@ -315,23 +317,25 @@ else
 
     private async Task TaiDuLieuTraCuuAsync()
     {
+        _maPhienBanDangXem = await DichVuBaoCao.LayMaPhienBanHienThiAsync(_maNamHocDangChon);
         if (_vaiTroHienTai == UserRole.GiaoVien)
         {
             if (!_maGiaoVienBiKhoa.HasValue) { _duLieuLichNam = null; return; }
             _duLieuLichNam = await DichVuBaoCao.LayDuLieuThoiKhoaBieuNamAsync(
-                _maNamHocDangChon, maGiaoVien: _maGiaoVienBiKhoa.Value, chiLayLichBu: _chiHienThiLichBu, baoGomLichThi: false);
+                _maNamHocDangChon, maGiaoVien: _maGiaoVienBiKhoa.Value, chiLayLichBu: _chiHienThiLichBu, maPhienBanCuThe: _maPhienBanDangXem, baoGomLichThi: true);
         }
         else if (_vaiTroHienTai == UserRole.SinhVien)
         {
             if (!_maLopBiKhoa.HasValue) { _duLieuLichNam = null; return; }
             _duLieuLichNam = await DichVuBaoCao.LayDuLieuThoiKhoaBieuNamAsync(
-                _maNamHocDangChon, maLopHoc: _maLopBiKhoa.Value, chiLayLichBu: _chiHienThiLichBu, baoGomLichThi: true);
+                _maNamHocDangChon, maLopHoc: _maLopBiKhoa.Value, chiLayLichBu: _chiHienThiLichBu, maPhienBanCuThe: _maPhienBanDangXem, baoGomLichThi: true);
         }
         else
         {
             _duLieuLichNam = await DichVuBaoCao.LayDuLieuThoiKhoaBieuNamAsync(
-                _maNamHocDangChon, _maLopLoc, _maGiaoVienLoc, _maPhongLoc, _maMonLoc, _chiHienThiLichBu, baoGomLichThi: false);
+                _maNamHocDangChon, _maLopLoc, _maGiaoVienLoc, _maPhongLoc, _maMonLoc, _chiHienThiLichBu, maPhienBanCuThe: _maPhienBanDangXem, baoGomLichThi: true);
         }
+        _duLieuLichNam?.DanhSachBuoiHoc.RemoveAll(x => x.Status == SlotStatus.CancelledByEvent);
     }
 
     private string TaoDuongDanXuatTep(string dinhDang)
@@ -340,8 +344,9 @@ else
         {
             $"termId={_maNamHocDangChon}",
             $"format={dinhDang}",
-            _vaiTroHienTai == UserRole.SinhVien ? "includeExams=true" : "includeExams=false"
+            "includeExams=true"
         };
+        if (_maPhienBanDangXem.HasValue) thamSoTruyVan.Add($"versionId={_maPhienBanDangXem.Value}");
         if (_vaiTroHienTai == UserRole.GiaoVien && _maGiaoVienBiKhoa.HasValue)
         {
             thamSoTruyVan.Add($"teacherId={_maGiaoVienBiKhoa.Value}");

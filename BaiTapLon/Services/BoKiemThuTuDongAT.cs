@@ -64,10 +64,10 @@ public static class BoKiemThuTuDongAT
 
             var danhSachKetQua = new List<(string MaCaTest, bool Dat, string ChiTiet)>();
 
-            // AT01: Xếp lịch học chính khóa cả năm 52 tuần cho 6 lớp với dữ liệu hợp lệ (không lẫn lịch thi)
+            // AT01: Một bản dự thảo chứa đủ buổi học, thi và phòng cho cả năm.
             var ketQuaAt01 = await dichVuXepLich.XepLichTuDongCaNamAsync(namHoc.Id, maDaoTao, "AT01 Dự thảo 52 tuần");
-            bool at01ChiLichHoc = ketQuaAt01.ThanhCong && ketQuaAt01.PhienBanLich is not null && ketQuaAt01.PhienBanLich.Slots.All(b => !b.IsExam);
-            danhSachKetQua.Add(("AT01", at01ChiLichHoc,
+            bool at01LichDayDu = ketQuaAt01.ThanhCong && ketQuaAt01.PhienBanLich is not null && ketQuaAt01.PhienBanLich.Slots.Any(b => !b.IsExam) && ketQuaAt01.PhienBanLich.Slots.Count(b => b.IsExam)==84 && ketQuaAt01.PhienBanLich.Slots.All(b=>b.RoomId>0);
+            danhSachKetQua.Add(("AT01", at01LichDayDu,
                 ketQuaAt01.ThanhCong ? $"Tạo được {ketQuaAt01.TongSoBuoiDaTao} buổi học thường cả năm trong {ketQuaAt01.ThoiGianGiaiMs}ms" : string.Join("; ", ketQuaAt01.DanhSachLyDoThatBai)));
 
             var banCongBoHienTai = await dichVuQuyTrinh.LayPhienBanDaCongBoAsync(namHoc.Id);
@@ -121,6 +121,33 @@ public static class BoKiemThuTuDongAT
             bool gv1DayNhieuLop = duLieuGv1.DanhSachBuoiHoc.Select(b => b.ClassGroupId).Distinct().Count() >= 2;
             danhSachKetQua.Add(("AT11", !baoCaoToanTruong.CoXungDotCung && moiLopDuLich && gv1DayNhieuLop,
                 $"6/6 lớp đủ TKB 52 tuần, 0 xung đột; {soGvCoLich}/{tatCaGv.Count} GV có lịch; GV01 dạy {duLieuGv1.DanhSachBuoiHoc.Select(b => b.ClassGroupId).Distinct().Count()} lớp ({duLieuGv1.DanhSachBuoiHoc.Count(b => !b.IsExam)} buổi)."));
+
+            var edit = new DieuChinhLich(nhaMayDb,dichVuXepLich,boCungCapDichVu.GetRequiredService<BoKiemTraXungDotLich>());
+            var draftId=await edit.MoBanSua(banCongBoTruoc.Id,maDaoTao);
+            var draftData=await dichVuTraCuu.LayDuLieuThoiKhoaBieuNamAsync(namHoc.Id,maPhienBanCuThe:draftId);
+            var exam=draftData.DanhSachBuoiHoc.First(s=>s.IsExam);
+            var ctx=await dichVuXepLich.XayDungBoiCanhXepLichAsync(namHoc.Id);
+            var rules=boCungCapDichVu.GetRequiredService<BoKiemTraXungDotLich>();
+            var move=ctx.DanhMucPhongHoc.Keys.Where(r=>r!=exam.RoomId)
+                .Select(r=>new DichDen(exam.Id,exam.Revision,exam.WeekNumber,exam.DayOfWeek,exam.StartPeriod,r))
+                .First(m=>!rules.KiemTraMotBuoiHoc(DieuChinhLich.Chuyen(exam,m,ctx),draftData.DanhSachBuoiHoc,ctx).CoXungDotCung);
+            var day=DieuChinhLich.Ngay(namHoc,move.Week,move.Day);
+            await using(var db=await nhaMayDb.CreateDbContextAsync())
+            {
+                var closure=new RoomClosure{AcademicTermId=namHoc.Id,RoomId=move.Room,FromDate=day,ToDate=day,FromPeriod=move.Period,ToPeriod=move.Period,Reason="AT16"};
+                db.RoomClosures.Add(closure);await db.SaveChangesAsync();
+                var rejected=await edit.Luu(draftId,new(){move},"AT16","",maDaoTao,true);
+                danhSachKetQua.Add(("AT16",!rejected.ThanhCong && !(await edit.LichSu(draftId)).Any(),"Chặn đổi vào phòng bị khóa theo tiết."));
+                db.Remove(closure);await db.SaveChangesAsync();
+            }
+            var saved=await edit.Luu(draftId,new(){move},"AT17","",maDaoTao,true);
+            var stale=await edit.Luu(draftId,new(){move},"AT17","",maDaoTao,true);
+            var afterEdit=await dichVuTraCuu.LayDuLieuThoiKhoaBieuNamAsync(namHoc.Id,maPhienBanCuThe:draftId);
+            var changed=afterEdit.DanhSachBuoiHoc.Single(s=>s.Id==exam.Id);
+            var publicVersion=await dichVuQuyTrinh.LayPhienBanDaCongBoAsync(namHoc.Id);
+            danhSachKetQua.Add(("AT17",saved.ThanhCong && !stale.ThanhCong && changed.OriginalRoom==exam.RoomId && changed.RoomId==move.Room &&
+                publicVersion?.Id==banCongBoTruoc.Id && publicVersion.Slots.All(s=>s.Revision==0) &&
+                (await edit.LichSu(draftId)).Count==1,"Sửa bản nháp, giữ mốc, chống ghi đè và cách ly bản công bố."));
 
             // AT09: Sửa 1 buổi lịch đã công bố -> bắt buộc lưu vết giá trị cũ/mới, lý do, người thực hiện (BR12)
             var buoiCanSua = banCongBoTruoc.Slots.First(b => b.ClassGroupId == maLop1 && !b.IsExam && b.Status == SlotStatus.Active);
@@ -220,12 +247,12 @@ public static class BoKiemThuTuDongAT
                 soTaiKhoanGv == tatCaGv.Count && !danhSachVaiTro.Contains("LopTruong") && !danhSachVaiTro.Contains("PhongDaoTao"),
                 $"Đã gộp 3 vai trò (bỏ PhongDaoTao & LopTruong), cấp riêng {soTaiKhoanGv}/{tatCaGv.Count} TK GV (tổng {tongSoTaiKhoan} TK)."));
 
-            // AT13: Đồng bộ hai chiều SSMS -> Web (INSERT trực tiếp vào bảng dbo.Teachers kích hoạt Trigger tạo tài khoản gv99)
+            // AT13: Đồng bộ hai chiều SSMS -> Web (INSERT trực tiếp vào bảng dbo.GiaoVien kích hoạt Trigger tạo tài khoản gv99)
             await using (var csdl = await nhaMayDb.CreateDbContextAsync())
             {
                 var maKhoaDauTien = (await csdl.Departments.FirstAsync()).Id;
                 await csdl.Database.ExecuteSqlRawAsync(
-                    "INSERT INTO dbo.Teachers (Code, FullName, Email, Phone, Specialization, DepartmentId) VALUES (N'GV99', N'TS. Kiểm thử SSMS', N'gv99@hvannd.edu.vn', N'0999', N'SQL Server', {0})",
+                    "INSERT INTO dbo.GiaoVien (MaGiaoVien, HoTen, Email, SoDienThoai, ChuyenMon, KhoaDonViId) VALUES (N'GV99', N'TS. Kiểm thử SSMS', N'gv99@hvannd.edu.vn', N'0999', N'SQL Server', {0})",
                     maKhoaDauTien);
             }
             var (dangNhapDuoc, _, taiKhoanGv99) = await dichVuXacThuc.KiemTraDangNhapAsync("gv99", "123456");
@@ -275,7 +302,7 @@ public static class BoKiemThuTuDongAT
                 $"Ký số PNG hợp lệ (SHA256: {banSauKySo?.SignatureHash?[..12]}..., từ chối file giả), PDF sau ký {pdfSauKySo.Length} bytes; SV xem {duLieuSvKemThi.DanhSachBuoiHoc.Count} buổi (gồm {duLieuSvKemThi.DanhSachBuoiHoc.Count(b => b.IsExam)} buổi thi)."));
 
             int soCaThatBai = 0;
-            Console.WriteLine("=== KẾT QUẢ KIỂM THỬ NGHIỆM THU SQL SERVER (AT01–AT15) ===");
+            Console.WriteLine("=== KẾT QUẢ KIỂM THỬ NGHIỆM THU SQL SERVER (AT01–AT17) ===");
             foreach (var (maCaTest, dat, chiTiet) in danhSachKetQua)
             {
                 Console.WriteLine($"[{(dat ? "PASS" : "FAIL")}] {maCaTest}: {chiTiet}");

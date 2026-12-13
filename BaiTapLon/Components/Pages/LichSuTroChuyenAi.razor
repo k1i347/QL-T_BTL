@@ -1,0 +1,519 @@
+@page "/ai-history"
+@attribute [Authorize(Roles = "Admin")]
+@implements IDisposable
+@inject DichVuTroLyAgent Agent
+@inject DichVuLichSuChatAi LichSuChat
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuQuyTrinhThoiKhoaBieu Versions
+@inject DichVuTraCuuVaBaoCao Reports
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>Trò chuyện với AI</PageTitle>
+
+<div class="pagehead">
+    <div>
+        <h1>Trò chuyện với AI</h1>
+        <p>Trao đổi trực tiếp với Trợ lý AI — tự động nhận diện năm học, phiên bản lịch và toàn bộ danh mục hệ thống.</p>
+    </div>
+    <div class="actions">
+        <span class="tag blue">@sessions.Count cuộc trò chuyện</span>
+    </div>
+</div>
+
+<div class="gemini-shell">
+    <aside class="mcard gemini-sidebar">
+        <div class="gemini-sidebar-top">
+            <button class="mbtn primary w-100" @onclick="StartNewChatAsync" disabled="@busy">＋ Cuộc trò chuyện mới</button>
+        </div>
+
+        <div class="gemini-sidebar-head">
+            <span>Cuộc trò chuyện</span>
+            @if (sessions.Count > 0)
+            {
+                <button class="mbtn small danger" @onclick="DeleteAllAsync" disabled="@busy">Xóa hết</button>
+            }
+        </div>
+
+        <div class="gemini-conv-list">
+            @if (sessions.Count == 0)
+            {
+                <div class="muted text-center py-4" style="font-size:12.5px;">
+                    Chưa có cuộc trò chuyện nào.<br />Nhập câu hỏi ở khung bên phải để bắt đầu.
+                </div>
+            }
+            else
+            {
+                @foreach (var s in sessions)
+                {
+                    <div class="chat-history-item @(activeSessionId == s.Id ? "active" : "")">
+                        @if (renamingSessionId == s.Id)
+                        {
+                            <input class="search"
+                                   maxlength="80"
+                                   style="flex:1; min-width:0; padding:4px 8px; font-size:12.5px;"
+                                   @bind="renameText"
+                                   @bind:event="oninput"
+                                   @onkeydown="(e) => HandleRenameKeyDown(e, s.Id)" />
+                            <button class="mbtn small primary" title="Lưu tên mới" disabled="@(busy || string.IsNullOrWhiteSpace(renameText))" @onclick="() => SaveRename(s.Id)">✓</button>
+                            <button class="mbtn small" title="Hủy đổi tên" @onclick="CancelRename">✕</button>
+                        }
+                        else
+                        {
+                            <button class="chat-history-btn" @onclick="() => SelectSessionAsync(s)">
+                                <b>@s.Title</b>
+                                <small>@s.UpdatedAt.ToLocalTime().ToString("dd/MM HH:mm") · @s.Messages.Count tin</small>
+                            </button>
+                            <button class="mbtn small" title="Đổi tên cuộc trò chuyện" disabled="@busy" @onclick="() => StartRename(s)">✎</button>
+                            <button class="mbtn small danger" title="Xóa cuộc trò chuyện" disabled="@busy" @onclick="() => DeleteSession(s.Id)">×</button>
+                        }
+                    </div>
+                }
+            }
+        </div>
+    </aside>
+
+    <section class="mcard gemini-chat">
+        <div class="gemini-chat-head">
+            <div class="gemini-chat-title">
+                @if (activeSession is not null && renamingSessionId == activeSession.Id)
+                {
+                    <div class="d-flex align-items-center gap-2">
+                        <input class="search"
+                               maxlength="80"
+                               style="flex:1; min-width:180px; padding:4px 8px; font-size:13.5px;"
+                               @bind="renameText"
+                               @bind:event="oninput"
+                               @onkeydown="(e) => HandleRenameKeyDown(e, activeSession.Id)" />
+                        <button class="mbtn small primary" disabled="@(busy || string.IsNullOrWhiteSpace(renameText))" @onclick="() => SaveRename(activeSession.Id)">Lưu</button>
+                        <button class="mbtn small" @onclick="CancelRename">Hủy</button>
+                    </div>
+                }
+                else
+                {
+                    <h3>@(activeSession?.Title ?? "Cuộc trò chuyện mới")</h3>
+                }
+                @if (activeSession is not null)
+                {
+                    <small class="muted">@activeSession.AcademicYear · @activeSession.VersionName · Cập nhật @activeSession.UpdatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small>
+                }
+                else
+                {
+                    <small class="muted">AI tự nắm ngữ cảnh năm học, phiên bản lịch và toàn bộ danh mục từ lúc hệ thống mở</small>
+                }
+            </div>
+
+            <div class="gemini-chat-ctx">
+                <button class="mbtn small" title="@(voiceEnabled ? "Tắt giọng nói AI" : "Bật giọng nói AI")" @onclick="ToggleVoice">
+                    @(voiceEnabled ? "🔊" : "🔇")
+                </button>
+                @if (activeSession is not null)
+                {
+                    <button class="mbtn small" title="Đổi tên cuộc trò chuyện" disabled="@busy" @onclick="() => StartRename(activeSession)">✎ Đổi tên</button>
+                    <button class="mbtn small danger" disabled="@busy" @onclick="() => DeleteSession(activeSession.Id)">Xóa phiên</button>
+                }
+            </div>
+        </div>
+
+        <div class="gemini-messages">
+            @if (liveMessages.Count == 0 && !busy)
+            {
+                <div class="gemini-empty">
+                    <div class="gemini-empty-icon">🤖</div>
+                    <h4>Xin chào! Bạn cần hướng dẫn hoặc xử lý công việc gì?</h4>
+                    <p class="muted">AI sẽ hướng dẫn thao tác trên giao diện web và kèm nút <b>Thực hiện</b> khi bạn muốn hệ thống làm thay.</p>
+                    <div class="gemini-chips">
+                        <button class="mbtn small" @onclick='() => QuickSendAsync("Kiểm tra xung đột lịch hiện tại và cách xử lý")'>Kiểm tra xung đột lịch hiện tại</button>
+                        <button class="mbtn small" @onclick='() => QuickSendAsync("Thống kê lớp học, giáo viên, phòng học và năm học hiện có")'>Tổng quan danh mục toàn hệ thống</button>
+                        <button class="mbtn small" @onclick='() => QuickSendAsync("Hướng dẫn thêm lịch học cho năm học mới")'>Hướng dẫn xếp lịch năm học mới</button>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="chat-log">
+                    @foreach (var m in liveMessages)
+                    {
+                        <div class="msg @(m.Role == "user" ? "me" : "bot")">
+                            <div class="msg-head">
+                                <b>@(m.Role == "user" ? "Cán bộ" : "AI Agent") · @m.Timestamp.ToLocalTime().ToString("HH:mm:ss")</b>
+                                @if (m.Role != "user")
+                                {
+                                    <button class="msg-speak" title="Nghe lại bằng tiếng Việt" @onclick="() => SpeakAsync(m.Content)">🔊</button>
+                                }
+                            </div>
+                            <span>@m.Content</span>
+                            @if (m.Role != "user" && m.SuggestedAction is not null)
+                            {
+                                <div class="msg-action-bar">
+                                    @if (!m.ActionExecuted)
+                                    {
+                                        <button class="mbtn small primary" disabled="@busy" @onclick="() => ExecuteActionAsync(m)">▶ Thực hiện: @m.SuggestedAction.Label</button>
+                                    }
+                                    else
+                                    {
+                                        <span class="tag green">✓ Đã thực hiện</span>
+                                    }
+                                </div>
+                            }
+                            @if (m.Traces.Any(t => t.IsWrite))
+                            {
+                                <details class="agent-tools">
+                                    <summary>@m.Traces.Count(t => t.IsWrite) thao tác đã thực hiện</summary>
+                                    @foreach (var t in m.Traces.Where(t => t.IsWrite))
+                                    {
+                                        <div>@(t.Success ? "✓" : "✖") @t.Summary</div>
+                                    }
+                                </details>
+                            }
+                        </div>
+                    }
+                    @if (busy)
+                    {
+                        <div class="msg bot">
+                            <div class="msg-head"><b>AI Agent</b></div>
+                            <span class="muted">Đang kiểm tra dữ liệu &amp; phản hồi...</span>
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (warnings.Count > 0)
+            {
+                <details class="chat-warn mt-2">
+                    <summary>Cảnh báo từ bộ kiểm tra <span class="tag red">@warnings.Count</span></summary>
+                    @foreach (var w in warnings)
+                    {
+                        <div>@w</div>
+                    }
+                </details>
+            }
+
+            @if (mutated)
+            {
+                <div class="notice good pickhint mt-2" style="font-size:12.5px;">
+                    <span>Hệ thống đã cập nhật dữ liệu thành công.</span>
+                    <button class="mbtn small primary" @onclick="RefreshPage">↻ Tải lại trang</button>
+                </div>
+            }
+
+            @if (!string.IsNullOrEmpty(status))
+            {
+                <div class="notice @(hasError ? "warn" : "") mt-2" style="font-size:12.5px;" role="status">@status</div>
+            }
+        </div>
+
+        <div class="gemini-composer">
+            <textarea maxlength="1500"
+                      placeholder="Nhập câu hỏi hoặc yêu cầu cho Trợ lý AI... (Enter gửi, Shift+Enter xuống dòng)"
+                      @bind="question"
+                      @bind:event="oninput"
+                      @onkeydown="HandleKeyDown"
+                      disabled="@busy"></textarea>
+            <button class="mbtn primary" disabled="@(busy || string.IsNullOrWhiteSpace(question))" @onclick="SendAsync">
+                @(busy ? "Đang gửi..." : "Gửi")
+            </button>
+        </div>
+    </section>
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? Auth { get; set; }
+
+    private List<AcademicTerm> terms = new();
+    private List<TimetableVersion> versions = new();
+    private List<PhienChatAi> sessions = new();
+    private List<TinNhanChatAi> liveMessages = new();
+    private List<string> warnings = new();
+    private string? activeSessionId, renamingSessionId;
+    private PhienChatAi? activeSession;
+    private int term, version;
+    private string question = "", status = "", renameText = "";
+    private bool busy, hasError, mutated, voiceEnabled = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        LichSuChat.KhiThayDoi += OnHistoryChanged;
+        terms = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        term = (terms.FirstOrDefault(t => t.IsCurrent) ?? terms.FirstOrDefault())?.Id ?? 0;
+        await LoadVersionsAsync();
+
+        sessions = LichSuChat.LayTatCa();
+        var latest = sessions.FirstOrDefault();
+        if (latest is not null)
+            await SelectSessionAsync(latest);
+    }
+
+    public void Dispose() => LichSuChat.KhiThayDoi -= OnHistoryChanged;
+
+    private async void OnHistoryChanged()
+    {
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                sessions = LichSuChat.LayTatCa();
+                if (activeSessionId is not null)
+                {
+                    activeSession = sessions.FirstOrDefault(x => x.Id == activeSessionId);
+                    if (activeSession is not null)
+                        liveMessages = activeSession.Messages.ToList();
+                }
+                StateHasChanged();
+            });
+        }
+        catch { }
+    }
+
+    private async Task LoadVersionsAsync(int? preferredVersionId = null)
+    {
+        if (term <= 0) { versions = new(); version = 0; return; }
+        var all = await Versions.LayDanhSachPhienBanAsync(term);
+        var main = all.Where(v => v.Status != TimetableStatus.Archived && v.ParentVersionId == null).OrderByDescending(v => v.Id).ToList();
+        versions = main.Count > 0 ? main : all.Where(v => v.Status != TimetableStatus.Archived).OrderByDescending(v => v.Id).ToList();
+        if (preferredVersionId.HasValue && versions.Any(v => v.Id == preferredVersionId.Value))
+        {
+            version = preferredVersionId.Value;
+            return;
+        }
+        var preferred = await Reports.LayMaPhienBanHienThiAsync(term);
+        version = preferred.HasValue && versions.Any(v => v.Id == preferred.Value) ? preferred.Value : (versions.FirstOrDefault()?.Id ?? 0);
+    }
+
+    private async Task SelectSessionAsync(PhienChatAi s)
+    {
+        activeSessionId = s.Id;
+        activeSession = s;
+        liveMessages = s.Messages.ToList();
+        warnings.Clear();
+        status = "";
+        hasError = false;
+        mutated = false;
+
+        if (s.TermId > 0 && terms.Any(t => t.Id == s.TermId))
+        {
+            if (term != s.TermId)
+            {
+                term = s.TermId;
+                await LoadVersionsAsync(s.VersionId > 0 ? s.VersionId : null);
+            }
+            else if (s.VersionId > 0 && versions.Any(v => v.Id == s.VersionId))
+            {
+                version = s.VersionId;
+            }
+        }
+    }
+
+    private Task StartNewChatAsync()
+    {
+        activeSessionId = null;
+        activeSession = null;
+        CancelRename();
+        liveMessages = new();
+        warnings.Clear();
+        status = "";
+        hasError = false;
+        mutated = false;
+        return Task.CompletedTask;
+    }
+
+    private void StartRename(PhienChatAi s)
+    {
+        renamingSessionId = s.Id;
+        renameText = s.Title;
+    }
+
+    private void CancelRename()
+    {
+        renamingSessionId = null;
+        renameText = "";
+    }
+
+    private void SaveRename(string id)
+    {
+        if (string.IsNullOrWhiteSpace(renameText)) return;
+        LichSuChat.CapNhatTieuDe(id, renameText, aiTitled: true);
+        sessions = LichSuChat.LayTatCa();
+        if (activeSessionId is not null)
+            activeSession = sessions.FirstOrDefault(x => x.Id == activeSessionId);
+        CancelRename();
+    }
+
+    private void HandleRenameKeyDown(KeyboardEventArgs e, string id)
+    {
+        if (e.Key == "Enter") SaveRename(id);
+        else if (e.Key == "Escape") CancelRename();
+    }
+
+    private async Task QuickSendAsync(string prompt)
+    {
+        if (busy) return;
+        question = prompt;
+        await SendAsync();
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey && !busy && !string.IsNullOrWhiteSpace(question))
+            await SendAsync();
+    }
+
+    private async Task SendAsync()
+    {
+        if (busy || string.IsNullOrWhiteSpace(question)) return;
+        busy = true;
+        status = "";
+        hasError = false;
+        var q = question.Trim();
+        question = "";
+
+        var (userId, _, fullName, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+        var year = terms.FirstOrDefault(t => t.Id == term)?.AcademicYear ?? (term > 0 ? term.ToString() : "Hệ thống");
+        var ver = version > 0 ? (versions.FirstOrDefault(v => v.Id == version)?.Name ?? $"Phiên bản #{version}") : "Tổng quan hệ thống";
+
+        var userMsg = new TinNhanChatAi("user", q, DateTime.UtcNow, null, new());
+        liveMessages.Add(userMsg);
+        var sessionIdForTurn = LichSuChat.LuuTinNhan(activeSessionId, userId, fullName, term, year, version, ver, userMsg);
+        activeSessionId = sessionIdForTurn;
+        sessions = LichSuChat.LayTatCa();
+        activeSession = sessions.FirstOrDefault(x => x.Id == sessionIdForTurn);
+
+        try
+        {
+            var promptHistory = liveMessages.Select(m => (m.Role, m.Content)).ToList();
+            var res = await Agent.XuLyYeuCauAsync(term, version, userId, promptHistory, thucThiTuDong: false);
+            if (!string.IsNullOrEmpty(res.Error))
+            {
+                hasError = true;
+                status = res.Error;
+                return;
+            }
+
+            if (res.ResolvedTermId > 0) term = res.ResolvedTermId;
+            if (res.ResolvedVersionId > 0) version = res.ResolvedVersionId;
+            var resolvedYear = string.IsNullOrEmpty(res.ResolvedYear) ? year : res.ResolvedYear;
+            var resolvedVer = string.IsNullOrEmpty(res.ResolvedVersionName) ? ver : res.ResolvedVersionName;
+
+            var botMsg = new TinNhanChatAi("assistant", res.Reply, DateTime.UtcNow, res.ModelUsed, res.Traces, res.SuggestedAction);
+            liveMessages.Add(botMsg);
+            LichSuChat.LuuTinNhan(sessionIdForTurn, userId, fullName, res.ResolvedTermId, resolvedYear, res.ResolvedVersionId, resolvedVer, botMsg);
+
+            if (LichSuChat.LayTheoId(sessionIdForTurn)?.AiTitled != true)
+                _ = DatTieuDeAiAsync(sessionIdForTurn, q, res.Reply);
+
+            sessions = LichSuChat.LayTatCa();
+            activeSession = sessions.FirstOrDefault(x => x.Id == sessionIdForTurn);
+            warnings = res.Warnings;
+            if (res.DataMutated) mutated = true;
+            if (voiceEnabled && res.Reply.Length <= 280)
+                await SpeakAsync(res.Reply);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ExecuteActionAsync(TinNhanChatAi targetMsg)
+    {
+        if (busy || targetMsg.SuggestedAction is null) return;
+        busy = true;
+        status = "";
+        hasError = false;
+        var sessionIdForTurn = activeSessionId;
+        var execPrompt = $"Người dùng vừa bấm nút Thực hiện ({targetMsg.SuggestedAction.Label}). Hãy thực hiện ngay: {targetMsg.SuggestedAction.Command}";
+        try
+        {
+            var (userId, _, fullName, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+            var promptHistory = liveMessages.Select(m => (m.Role, m.Content)).Append(("user", execPrompt)).ToList();
+            var res = await Agent.XuLyYeuCauAsync(term, version, userId, promptHistory, thucThiTuDong: true);
+            if (!string.IsNullOrEmpty(res.Error))
+            {
+                hasError = true;
+                status = res.Error;
+                return;
+            }
+
+            if (sessionIdForTurn is not null)
+                LichSuChat.DanhDauDaThucHien(sessionIdForTurn, targetMsg.Timestamp);
+
+            if (res.ResolvedTermId > 0) term = res.ResolvedTermId;
+            if (res.ResolvedVersionId > 0) version = res.ResolvedVersionId;
+            var year = !string.IsNullOrEmpty(res.ResolvedYear) ? res.ResolvedYear : (terms.FirstOrDefault(t => t.Id == term)?.AcademicYear ?? "Hệ thống");
+            var ver = !string.IsNullOrEmpty(res.ResolvedVersionName) ? res.ResolvedVersionName : "Tổng quan hệ thống";
+
+            var botMsg = new TinNhanChatAi("assistant", res.Reply, DateTime.UtcNow, res.ModelUsed, res.Traces);
+            liveMessages.Add(botMsg);
+            LichSuChat.LuuTinNhan(sessionIdForTurn, userId, fullName, res.ResolvedTermId, year, res.ResolvedVersionId, ver, botMsg);
+
+            sessions = LichSuChat.LayTatCa();
+            activeSession = sessionIdForTurn is not null ? sessions.FirstOrDefault(x => x.Id == sessionIdForTurn) : null;
+            if (activeSession is not null)
+                liveMessages = activeSession.Messages.ToList();
+
+            warnings = res.Warnings;
+            if (res.DataMutated) mutated = true;
+            status = res.DataMutated ? "Đã thực hiện thay đổi trên hệ thống." : "";
+            if (voiceEnabled && res.Reply.Length <= 280)
+                await SpeakAsync(res.Reply);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DatTieuDeAiAsync(string sessionId, string cauHoi, string traLoi)
+    {
+        var title = await Agent.TaoTieuDeHoiThoaiAsync(cauHoi, traLoi);
+        LichSuChat.CapNhatTieuDe(sessionId, title, aiTitled: true);
+    }
+
+    private void DeleteSession(string id)
+    {
+        if (renamingSessionId == id) CancelRename();
+        LichSuChat.XoaPhien(id);
+        sessions = LichSuChat.LayTatCa();
+        if (activeSessionId == id)
+        {
+            var next = sessions.FirstOrDefault();
+            if (next is not null)
+            {
+                activeSessionId = next.Id;
+                activeSession = next;
+                liveMessages = next.Messages.ToList();
+            }
+            else
+            {
+                activeSessionId = null;
+                activeSession = null;
+                liveMessages = new();
+            }
+        }
+    }
+
+    private Task DeleteAllAsync()
+    {
+        LichSuChat.XoaTatCa();
+        sessions = new();
+        return StartNewChatAsync();
+    }
+
+    private async Task ToggleVoice()
+    {
+        voiceEnabled = !voiceEnabled;
+        if (!voiceEnabled)
+        {
+            try { await JS.InvokeVoidAsync("qlVoice.stop"); }
+            catch { }
+        }
+    }
+
+    private async Task SpeakAsync(string text)
+    {
+        try { await JS.InvokeVoidAsync("qlVoice.speak", text); }
+        catch { }
+    }
+
+    private void RefreshPage() => Nav.NavigateTo(Nav.Uri, forceLoad: true);
+}

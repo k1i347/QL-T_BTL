@@ -23,7 +23,7 @@
         <a href="/lookup" class="mbtn">◷ Tra cứu TKB của tôi</a>
         <AuthorizeView Roles="Admin">
             <a href="/scheduler" class="mbtn primary">✧ Xếp lịch tự động</a>
-            <a href="/emergency" class="mbtn amber">✦ Sự kiện &amp; Học bù</a>
+            <a href="/event-report" class="mbtn amber">✦ Thống kê sự kiện</a>
         </AuthorizeView>
     </div>
 </div>
@@ -101,8 +101,8 @@
                             <a href="/catalog">＋ Quản lý danh mục</a>
                             <a href="/training">📋 Quản lý đào tạo</a>
                             <a href="/scheduler">✧ Xếp lịch tự động</a>
-                            <a href="/exams">✎ Lịch thi các lớp</a>
-                            <a href="/timetable-manage">✓ Sửa lịch &amp; Phê duyệt</a>
+                            <a href="/room-manage">✎ Sửa lịch phòng học</a>
+                            <a href="/timetable-manage">✓ Sửa lịch học/thi</a>
                             <a href="/reports">▥ Báo cáo tổng kết &amp; PDF</a>
                         </div>
                     </div>
@@ -173,6 +173,77 @@ else if (_vaiTroHienTai == UserRole.SinhVien && _duLieuCaNhan is not null)
 
 @if (_vaiTroHienTai == UserRole.GiaoVien || _vaiTroHienTai == UserRole.SinhVien)
 {
+    <div class="mcard mb-3">
+        <div class="cardhead">
+            <h3>📅 Lịch trong tuần (@(_duLieuCaNhan?.NamHoc is not null ? HienThiNhanTiengViet.DinhDangKhoangNgayTuan(_duLieuCaNhan.NamHoc.StartDate, _tuanXem) : $"Tuần {_tuanXem}"))</h3>
+            <div class="actions">
+                <label class="inline-field">Tuần
+                    <select class="search fit" @bind="_tuanXem">
+                        @for (int w = 1; w <= Math.Max(1, _namHocHienTai?.TotalWeeks ?? 52); w++)
+                        {
+                            <option value="@w">Tuần @w (@(_namHocHienTai is not null ? DieuChinhLich.Ngay(_namHocHienTai, w, 2).ToString("dd/MM") : ""))</option>
+                        }
+                    </select>
+                </label>
+                <a href="/lookup" class="mbtn small">Xem đủ 52 tuần →</a>
+            </div>
+        </div>
+        <div class="cardbody">
+            @if (_duLieuCaNhan?.PhienBanLich is null)
+            {
+                <div class="notice warn">Chưa có phiên bản thời khóa biểu được công bố cho năm học hiện tại.</div>
+            }
+            else
+            {
+                @if (SuKienNghiTrongTuan.Count > 0)
+                {
+                    <div class="notice warn mb-2">
+                        Sự kiện / Lịch nghỉ trong tuần: <b>@string.Join(", ", SuKienNghiTrongTuan)</b>
+                    </div>
+                }
+                @if (BuoiTrongTuanXem.Count == 0)
+                {
+                    <div class="muted">Không có buổi học hoặc lịch thi nào trong Tuần @_tuanXem.</div>
+                }
+                else
+                {
+                    <div class="tablewrap">
+                        <table class="data">
+                            <thead>
+                                <tr>
+                                    <th>Thứ / Ngày</th>
+                                    <th>Ca · Tiết</th>
+                                    <th>Môn học</th>
+                                    <th>@(_vaiTroHienTai == UserRole.GiaoVien ? "Lớp" : "Giảng viên")</th>
+                                    <th>Phòng</th>
+                                    <th>Loại</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var b in BuoiTrongTuanXem)
+                                {
+                                    var ngayBuoi = _duLieuCaNhan.NamHoc is not null ? DieuChinhLich.Ngay(_duLieuCaNhan.NamHoc, b.WeekNumber, b.DayOfWeek) : (DateTime?)null;
+                                    <tr>
+                                        <td><b>@HienThiNhanTiengViet.LayTenThu(b.DayOfWeek)</b>@(ngayBuoi.HasValue ? $" ({ngayBuoi.Value:dd/MM})" : "")</td>
+                                        <td>@HienThiNhanTiengViet.LayNhanCaHoc(b.SessionBlock) (Tiết @b.StartPeriod–@(b.StartPeriod + b.PeriodCount - 1))</td>
+                                        <td><b>@(b.Subject?.ShortCode ?? "")</b> — @(b.Subject?.Name ?? "")</td>
+                                        <td>@(_vaiTroHienTai == UserRole.GiaoVien ? (b.ClassGroup?.Code ?? "") : (b.Teacher?.FullName ?? ""))</td>
+                                        <td><span class="tag blue">@(b.Room?.Code ?? "")</span></td>
+                                        <td>
+                                            @if (b.IsExam) { <span class="tag amber">Thi kết thúc</span> }
+                                            else if (b.IsMakeup) { <span class="tag green">Học bù</span> }
+                                            else { <span class="tag">Chính khóa</span> }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+        </div>
+    </div>
+
     <div class="mcard">
         <div class="cardhead">
             <h3>Thông báo liên quan</h3>
@@ -208,6 +279,22 @@ else if (_vaiTroHienTai == UserRole.SinhVien && _duLieuCaNhan is not null)
     private ThongKeTongQuan? _thongKeTongQuan;
     private DuLieuThoiKhoaBieuNam? _duLieuCaNhan;
     private List<SystemNotification> _danhSachThongBao = new();
+    private int _tuanXem = 1;
+
+    private List<ScheduleSlot> BuoiTrongTuanXem => _duLieuCaNhan?.DanhSachBuoiHoc
+        .Where(b => b.WeekNumber == _tuanXem && b.Status != SlotStatus.CancelledByEvent)
+        .OrderBy(b => b.DayOfWeek)
+        .ThenBy(b => b.StartPeriod)
+        .ToList() ?? new();
+
+    private List<string> SuKienNghiTrongTuan => _duLieuCaNhan?.NamHoc is null
+        ? new()
+        : Enumerable.Range(2, 6)
+            .Select(d => HienThiNhanTiengViet.TimSuKienNghiTheoNgay(_duLieuCaNhan.DanhSachSuKienNam, _duLieuCaNhan.NamHoc.StartDate, _tuanXem, d)?.Title)
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Select(t => t!)
+            .Distinct()
+            .ToList();
 
     protected override async Task OnInitializedAsync()
     {
@@ -223,12 +310,14 @@ else if (_vaiTroHienTai == UserRole.SinhVien && _duLieuCaNhan is not null)
             }
             else if (vaiTro == UserRole.GiaoVien && maGiaoVien.HasValue)
             {
-                _duLieuCaNhan = await DichVuTraCuu.LayDuLieuThoiKhoaBieuNamAsync(_namHocHienTai.Id, maGiaoVien: maGiaoVien.Value, baoGomLichThi: false);
+                _duLieuCaNhan = await DichVuTraCuu.LayDuLieuThoiKhoaBieuNamAsync(_namHocHienTai.Id, maGiaoVien: maGiaoVien.Value, baoGomLichThi: true);
             }
             else if (vaiTro == UserRole.SinhVien && maLopHoc.HasValue)
             {
                 _duLieuCaNhan = await DichVuTraCuu.LayDuLieuThoiKhoaBieuNamAsync(_namHocHienTai.Id, maLopHoc: maLopHoc.Value, baoGomLichThi: true);
             }
+            int diffDays = (DateTime.Today - _namHocHienTai.StartDate.Date).Days;
+            _tuanXem = diffDays < 0 ? 1 : Math.Clamp(diffDays / 7 + 1, 1, Math.Max(1, _namHocHienTai.TotalWeeks));
         }
 
         _danhSachThongBao = await DichVuQuyTrinh.LayThongBaoChoNguoiDungAsync(new AppUser

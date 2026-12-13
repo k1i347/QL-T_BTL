@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.11" />
+    <EmbeddedResource Include="../Database/04_DieuChinhLich.sql" LogicalName="DieuChinhLich.sql" />
     <PackageReference Include="QuestPDF" Version="2024.10.3" />
   </ItemGroup>
 

@@ -18,6 +18,8 @@ public class UngDungDbContext : DbContext
     public DbSet<ClassGroup> ClassGroups => Set<ClassGroup>();
     public DbSet<Teacher> Teachers => Set<Teacher>();
     public DbSet<Subject> Subjects => Set<Subject>();
+    public DbSet<RoomClosure> RoomClosures => Set<RoomClosure>();
+    public DbSet<ScheduleChange> ScheduleChanges => Set<ScheduleChange>();
     public DbSet<Room> Rooms => Set<Room>();
 
     // Nhóm D2: Đào tạo & Ràng buộc
@@ -48,9 +50,10 @@ public class UngDungDbContext : DbContext
     {
         base.OnModelCreating(boXayDungMoHinh);
 
+        boXayDungMoHinh.Entity<ScheduleSlot>().Property(x=>x.Revision).HasDefaultValue(0);
         // Khai báo Trigger SQL Server để EF Core tương thích hoàn toàn khi INSERT/UPDATE (không dùng OUTPUT thiếu INTO)
-        boXayDungMoHinh.Entity<Teacher>().ToTable("Teachers", tb => tb.HasTrigger("trg_Teachers_AfterInsert_AutoUser"));
-        boXayDungMoHinh.Entity<ScheduleSlot>().ToTable("ScheduleSlots", tb => tb.HasTrigger("trg_ScheduleSlots_AfterUpdate_Audit"));
+        boXayDungMoHinh.Entity<Teacher>().ToTable("GiaoVien", tb => tb.HasTrigger("trg_GiaoVien_SauKhiThem_TuTaoTaiKhoan"));
+        boXayDungMoHinh.Entity<ScheduleSlot>().ToTable("BuoiHoc", tb => tb.HasTrigger("trg_BuoiHoc_SauKhiSua_GhiNhatKy"));
 
         // Chỉ mục duy nhất cho các mã định danh
         boXayDungMoHinh.Entity<Department>().HasIndex(khoa => khoa.Code).IsUnique();
@@ -63,7 +66,8 @@ public class UngDungDbContext : DbContext
 
         // Chỉ mục tăng tốc truy vấn lịch theo Phiên bản - Tuần - Thứ - Tiết
         boXayDungMoHinh.Entity<ScheduleSlot>()
-            .HasIndex(buoiHoc => new { buoiHoc.TimetableVersionId, buoiHoc.WeekNumber, buoiHoc.DayOfWeek, buoiHoc.StartPeriod });
+            .HasIndex(buoiHoc => new { buoiHoc.TimetableVersionId, buoiHoc.WeekNumber, buoiHoc.DayOfWeek, buoiHoc.StartPeriod })
+            .HasDatabaseName("IX_BuoiHoc_PhienBan_Tuan_Thu_Tiet");
 
         // Các khóa ngoại sử dụng Restrict / NoAction để tránh lỗi Multiple Cascade Paths của SQL Server
         boXayDungMoHinh.Entity<TrainingProgram>().HasOne(x => x.AcademicTerm).WithMany().HasForeignKey(x => x.AcademicTermId).OnDelete(DeleteBehavior.Restrict);

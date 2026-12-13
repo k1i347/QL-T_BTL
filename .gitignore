@@ -27,3 +27,8 @@ BaiTapLon/wwwroot/uploads/signatures/*.png
 /anhthoikhaobieu.jpg
 /mo_phong_he_thong_quan_ly_dao_tao.html
 /Mo_phong_QL_Dao_Tao_ANND_Hoan_Chinh.html
+
+# Runtime AI Agent state
+BaiTapLon/ai-chat-history.json
+BaiTapLon/ollama-endpoint.json
+BaiTapLon/mcp-servers.json

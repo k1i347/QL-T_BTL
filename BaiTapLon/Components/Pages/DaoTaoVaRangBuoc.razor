@@ -286,14 +286,19 @@ else if (_tabDangChon == 1 && _laCanBoQuanLy)
             </div>
             <div class="tablewrap">
                 <table class="data">
-                    <thead><tr><th>Lớp</th><th>Môn học</th><th>Giáo viên</th><th>Tổng tiết / Tuần</th><th>Đợt</th><th>Sức chứa YC (HV)</th><th>Thao tác</th></tr></thead>
+                    <thead><tr><th>Lớp</th><th>Môn học</th><th>Khoa &amp; GV phụ trách chính</th><th>Tổng tiết / Tuần</th><th>Đợt</th><th>Sức chứa YC (HV)</th><th>Thao tác</th></tr></thead>
                     <tbody>
                         @foreach (var phanCong in PhanCongDaLoc)
                         {
+                            var khoaPcId = phanCong.Subject?.DepartmentId ?? phanCong.Teacher?.DepartmentId ?? 0;
+                            var khoaMa = phanCong.Subject?.Department?.Code ?? phanCong.Teacher?.Department?.Code ?? "Khoa";
                             <tr>
                                 <td><b>@phanCong.ClassGroup?.Code</b></td>
                                 <td><span class="tag blue">@phanCong.Subject?.ShortCode</span> @phanCong.Subject?.Name</td>
-                                <td>@phanCong.Teacher?.FullName</td>
+                                <td>
+                                    <span class="tag blue">@khoaMa</span> <b>@phanCong.Teacher?.FullName</b>
+                                    <div class="muted" style="font-size:12px;">Nhóm @DemGvCungKhoa(khoaPcId) GV cùng khoa (có thể thay thế từng buổi)</div>
+                                </td>
                                 <td>@phanCong.TotalPeriods tiết (@phanCong.PeriodsPerWeek t/tuần)</td>
                                 <td><span class="tag">Đợt @phanCong.PreferredPhase</span></td>
                                 <td><span class="tag green">≥ @phanCong.RequiredRoomCapacity HV</span></td>
@@ -315,13 +320,23 @@ else if (_tabDangChon == 3)
         <div class="cardbody">
             <div class="tablewrap">
                 <table class="data">
-                    <thead><tr><th>Giáo viên</th><th>Thứ</th><th>Khoảng tiết</th><th>Lý do</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+                    <thead><tr><th>Giáo viên</th><th>Ngày bận</th><th>Khoảng tiết</th><th>Lý do</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
                     <tbody>
                         @foreach (var lichBan in _danhSachLichBan)
                         {
                             <tr>
                                 <td><b>@lichBan.Teacher?.FullName</b></td>
-                                <td>@HienThiNhanTiengViet.LayTenThu(lichBan.DayOfWeek)</td>
+                                <td>
+                                    @if (lichBan.SpecificDate.HasValue)
+                                    {
+                                        var tuan = TinhTuanCuaNgay(lichBan.SpecificDate.Value);
+                                        <span>@lichBan.SpecificDate.Value.ToString("dd/MM/yyyy") (@HienThiNhanTiengViet.LayTenThu(lichBan.DayOfWeek)@(tuan > 0 ? $" · Tuần {tuan}" : ""))</span>
+                                    }
+                                    else
+                                    {
+                                        <span>Hằng tuần · @HienThiNhanTiengViet.LayTenThu(lichBan.DayOfWeek)</span>
+                                    }
+                                </td>
                                 <td>Tiết @lichBan.StartPeriod–@lichBan.EndPeriod</td>
                                 <td>@lichBan.Reason</td>
                                 <td><span class="tag @(lichBan.IsApproved ? "green" : "amber")">@(lichBan.IsApproved ? "Áp dụng" : "Chờ duyệt")</span></td>
@@ -398,8 +413,17 @@ else if (_tabDangChon == 5 && _laCanBoQuanLy)
             {
                 <div class="formgrid">
                     <div class="field"><label>Lớp học *</label><select @bind="_phanCongDangSua.ClassGroupId" @bind:after="DongBoSucChuaTheoLop">@foreach (var lop in _danhSachLop) { <option value="@lop.Id">@lop.Code - @lop.Name (@lop.StudentCount HV)</option> }</select></div>
-                    <div class="field"><label>Môn học *</label><select @bind="_phanCongDangSua.SubjectId">@foreach (var mon in _danhSachMonHoc) { <option value="@mon.Id">@mon.ShortCode - @mon.Name</option> }</select></div>
-                    <div class="field full"><label>Giáo viên *</label><select @bind="_phanCongDangSua.TeacherId">@foreach (var gv in _danhSachGiaoVien) { <option value="@gv.Id">@gv.Code - @gv.FullName</option> }</select></div>
+                    <div class="field"><label>Môn học *</label><select @bind="_phanCongDangSua.SubjectId" @bind:after="DongBoGiaoVienTheoKhoaMon">@foreach (var mon in _danhSachMonHoc) { <option value="@mon.Id">@mon.ShortCode - @mon.Name</option> }</select></div>
+                    <div class="field full">
+                        <label>Giảng viên phụ trách chính * (@MoTaKhoaMonDangChon)</label>
+                        <select @bind="_phanCongDangSua.TeacherId">
+                            @foreach (var gv in GiaoVienSapXepTheoKhoaMon)
+                            {
+                                <option value="@gv.Id">@gv.Code - @gv.FullName (@(gv.Department?.Code ?? "GV"))</option>
+                            }
+                        </select>
+                        <small class="muted">Các giảng viên cùng Khoa được gom thành nhóm giảng dạy: hệ thống ưu tiên GV phụ trách chính và linh hoạt phân/đổi GV cùng Khoa theo từng buổi học.</small>
+                    </div>
                     <div class="field"><label>Tổng tiết năm</label><input type="number" @bind="_phanCongDangSua.TotalPeriods" /></div>
                     <div class="field"><label>Tiết/tuần</label><input type="number" @bind="_phanCongDangSua.PeriodsPerWeek" /></div>
                     <div class="field"><label>Tiết/ca (2 hoặc 3)</label><input type="number" @bind="_phanCongDangSua.SessionLength" /></div>
@@ -462,7 +486,8 @@ else if (_tabDangChon == 5 && _laCanBoQuanLy)
             {
                 <div class="formgrid">
                     <div class="field"><label>Giáo viên</label><select @bind="_lichBanDangSua.TeacherId" disabled="@(!_laCanBoQuanLy && _maGiaoVienCuaToi.HasValue)">@foreach (var gv in _danhSachGiaoVien) { <option value="@gv.Id">@gv.Code - @gv.FullName</option> }</select></div>
-                    <div class="field"><label>Thứ</label><select @bind="_lichBanDangSua.DayOfWeek">@for (int thu = 2; thu <= 7; thu++) { <option value="@thu">@HienThiNhanTiengViet.LayTenThu(thu)</option> }</select></div>
+                    <div class="field"><label>Ngày bận cụ thể *</label><input type="date" min="@_namHocDangChonObj?.StartDate.ToString("yyyy-MM-dd")" max="@_namHocDangChonObj?.EndDate.ToString("yyyy-MM-dd")" @bind="_lichBanDangSua.SpecificDate" @bind:after="DongBoThuTuNgayBan" /></div>
+                    <div class="field"><label>Thứ / Tuần (tự động)</label><input readonly value="@MoTaThuTuanNgayBan" /></div>
                     <div class="field"><label>Từ tiết (1–8)</label><input type="number" min="1" max="8" @bind="_lichBanDangSua.StartPeriod" /></div>
                     <div class="field"><label>Đến tiết (1–8)</label><input type="number" min="1" max="8" @bind="_lichBanDangSua.EndPeriod" /></div>
                     <div class="field full"><label>Lý do</label><input @bind="_lichBanDangSua.Reason" /></div>
@@ -692,15 +717,56 @@ else if (_tabDangChon == 5 && _laCanBoQuanLy)
         if (lopDuocChon is not null) _phanCongDangSua.RequiredRoomCapacity = lopDuocChon.StudentCount;
     }
 
+    private int DemGvCungKhoa(int khoaId) => khoaId > 0 ? _danhSachGiaoVien.Count(g => g.DepartmentId == khoaId) : 0;
+
+    private string MoTaKhoaMonDangChon
+    {
+        get
+        {
+            var mon = _danhSachMonHoc.FirstOrDefault(m => m.Id == _phanCongDangSua.SubjectId);
+            return mon?.Department is not null
+                ? $"Khoa {mon.Department.Name} · {DemGvCungKhoa(mon.DepartmentId)} GV"
+                : "Chọn theo Khoa phụ trách";
+        }
+    }
+
+    private IEnumerable<Teacher> GiaoVienSapXepTheoKhoaMon
+    {
+        get
+        {
+            var mon = _danhSachMonHoc.FirstOrDefault(m => m.Id == _phanCongDangSua.SubjectId);
+            int khoaId = mon?.DepartmentId ?? 0;
+            return _danhSachGiaoVien
+                .OrderByDescending(g => g.DepartmentId == khoaId)
+                .ThenBy(g => g.Code);
+        }
+    }
+
+    private void DongBoGiaoVienTheoKhoaMon()
+    {
+        var mon = _danhSachMonHoc.FirstOrDefault(m => m.Id == _phanCongDangSua.SubjectId);
+        if (mon is null) return;
+        var gvHienTai = _danhSachGiaoVien.FirstOrDefault(g => g.Id == _phanCongDangSua.TeacherId);
+        if (gvHienTai?.DepartmentId != mon.DepartmentId)
+        {
+            var gvKhoa = _danhSachGiaoVien.FirstOrDefault(g => g.DepartmentId == mon.DepartmentId);
+            if (gvKhoa is not null) _phanCongDangSua.TeacherId = gvKhoa.Id;
+        }
+    }
+
     private void MoHopThoaiThemPhanCong()
     {
         var lopDauTien = _danhSachLop.FirstOrDefault();
+        var monDauTien = _danhSachMonHoc.FirstOrDefault();
+        var gvTheoKhoa = monDauTien is not null
+            ? _danhSachGiaoVien.FirstOrDefault(g => g.DepartmentId == monDauTien.DepartmentId)
+            : null;
         _phanCongDangSua = new TeachingAssignment
         {
             AcademicTermId = _maNamHocDangChon,
             ClassGroupId = lopDauTien?.Id ?? 0,
-            SubjectId = _danhSachMonHoc.FirstOrDefault()?.Id ?? 0,
-            TeacherId = _danhSachGiaoVien.FirstOrDefault()?.Id ?? 0,
+            SubjectId = monDauTien?.Id ?? 0,
+            TeacherId = gvTheoKhoa?.Id ?? (_danhSachGiaoVien.FirstOrDefault()?.Id ?? 0),
             TotalPeriods = 42, PeriodsPerWeek = 8, SessionLength = 2,
             RequiredRoomCapacity = lopDauTien?.StudentCount ?? 45, PreferredPhase = 1
         };
@@ -755,26 +821,78 @@ else if (_tabDangChon == 5 && _laCanBoQuanLy)
         _loaiHopThoai = 6;
     }
 
+    private AcademicTerm? _namHocDangChonObj => _danhSachNamHoc.FirstOrDefault(n => n.Id == _maNamHocDangChon);
+
+    private int TinhTuanCuaNgay(DateTime ngay)
+    {
+        var nam = _namHocDangChonObj;
+        if (nam is null) return 0;
+        var days = (ngay.Date - nam.StartDate.Date).Days;
+        if (days < 0) return 0;
+        var tuan = days / 7 + 1;
+        return tuan <= Math.Max(52, nam.TotalWeeks) ? tuan : 0;
+    }
+
+    private string MoTaThuTuanNgayBan
+    {
+        get
+        {
+            if (!_lichBanDangSua.SpecificDate.HasValue) return "Chưa chọn ngày";
+            var d = _lichBanDangSua.SpecificDate.Value;
+            var dw = d.DayOfWeek == System.DayOfWeek.Sunday ? 8 : (int)d.DayOfWeek + 1;
+            var tuan = TinhTuanCuaNgay(d);
+            return tuan > 0
+                ? $"{HienThiNhanTiengViet.LayTenThu(dw)} · Tuần {tuan}"
+                : $"{HienThiNhanTiengViet.LayTenThu(dw)} (Ngoài năm học)";
+        }
+    }
+
     private void MoHopThoaiThemLichBan()
     {
-        _lichBanDangSua = new TeacherUnavailability { AcademicTermId = _maNamHocDangChon, TeacherId = _maGiaoVienCuaToi ?? (_danhSachGiaoVien.FirstOrDefault()?.Id ?? 0), DayOfWeek = 2, StartPeriod = 1, EndPeriod = 4, IsApproved = _laCanBoQuanLy };
+        var nam = _namHocDangChonObj;
+        var ngayMacDinh = nam is not null && DateTime.Today >= nam.StartDate.Date && DateTime.Today <= nam.EndDate.Date
+            ? DateTime.Today
+            : (nam?.StartDate.Date ?? DateTime.Today);
+        _lichBanDangSua = new TeacherUnavailability
+        {
+            AcademicTermId = _maNamHocDangChon,
+            TeacherId = _maGiaoVienCuaToi ?? (_danhSachGiaoVien.FirstOrDefault()?.Id ?? 0),
+            SpecificDate = ngayMacDinh,
+            StartPeriod = 1,
+            EndPeriod = 4,
+            IsApproved = _laCanBoQuanLy
+        };
+        DongBoThuTuNgayBan();
         _tieuDeHopThoai = "Khai báo lịch bận giáo viên"; _loaiHopThoai = 3;
     }
 
     private void MoHopThoaiSuaLichBan(TeacherUnavailability lichBan)
     {
+        var nam = _namHocDangChonObj;
+        var ngayMacDinh = lichBan.SpecificDate ?? (nam?.StartDate.Date.AddDays(Math.Max(0, lichBan.DayOfWeek - 2)) ?? DateTime.Today);
         _lichBanDangSua = new TeacherUnavailability
         {
             Id = lichBan.Id,
             AcademicTermId = lichBan.AcademicTermId,
             TeacherId = lichBan.TeacherId,
             DayOfWeek = lichBan.DayOfWeek,
+            SpecificDate = ngayMacDinh,
             StartPeriod = lichBan.StartPeriod,
             EndPeriod = lichBan.EndPeriod,
             Reason = lichBan.Reason,
             IsApproved = lichBan.IsApproved
         };
+        DongBoThuTuNgayBan();
         _tieuDeHopThoai = "Chỉnh sửa thời gian lịch bận giáo viên"; _loaiHopThoai = 3;
+    }
+
+    private void DongBoThuTuNgayBan()
+    {
+        if (_lichBanDangSua.SpecificDate.HasValue)
+        {
+            var dw = _lichBanDangSua.SpecificDate.Value.DayOfWeek;
+            _lichBanDangSua.DayOfWeek = dw == System.DayOfWeek.Sunday ? 8 : (int)dw + 1;
+        }
     }
 
     private void MoHopThoaiThemSuKienNam()

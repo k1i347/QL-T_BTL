@@ -69,7 +69,16 @@ public class DichVuQuyTrinhThoiKhoaBieu
         }
 
         var boiCanh = await _dichVuXepLich.XayDungBoiCanhXepLichAsync(phienBan.AcademicTermId);
-        return _boKiemTraXungDot.DanhGiaToanBoThoiKhoaBieu(phienBan.Slots, boiCanh, kiemTraDuTongSoTiet: true);
+        var report = _boKiemTraXungDot.DanhGiaToanBoThoiKhoaBieu(phienBan.Slots, boiCanh, kiemTraDuTongSoTiet: true);
+        var scheduledExams = phienBan.Slots.Where(x => x.IsExam && x.Status != SlotStatus.CancelledByEvent)
+            .Select(x => x.TeachingAssignmentId).ToHashSet();
+        foreach (var assignment in boiCanh.DanhSachPhanCong)
+        {
+            var subject = boiCanh.DanhMucMonHoc[assignment.SubjectId];
+            if (subject.HasFinalExam && !scheduledExams.Contains(assignment.Id))
+                report.DanhSachXungDotCung.Add(new("BR-THI", $"{boiCanh.DanhMucLop[assignment.ClassGroupId].Code} · {subject.Name}: thiếu buổi thi."));
+        }
+        return report;
     }
 
     public async Task<BaoCaoXungDot> XemTruocSuaThuCongAsync(
@@ -254,6 +263,8 @@ public class DichVuQuyTrinhThoiKhoaBieu
         string? chucDanhNguoiKy = null)
     {
         await using var csdl = await _nhaMayDb.CreateDbContextAsync();
+        await using var tx = await csdl.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        await DieuChinhLich.KhoaPhienBan(csdl,maPhienBan);
         var nguoiPheDuyet = await csdl.Users.FindAsync(maNguoiPheDuyet);
         if (nguoiPheDuyet is null || nguoiPheDuyet.Role != UserRole.Admin)
             return KetQuaXuLy.Loi("Từ chối thao tác: Chỉ Quản trị viên (Phòng đào tạo) mới có thẩm quyền phê duyệt & công bố lịch (BR11).");
@@ -264,6 +275,10 @@ public class DichVuQuyTrinhThoiKhoaBieu
         var phienBan = await csdl.TimetableVersions.FindAsync(maPhienBan);
         if (phienBan is null) return KetQuaXuLy.Loi("Không tìm thấy phương án thời khóa biểu.");
 
+        if (phienBan.Status == TimetableStatus.Archived || (phienBan.ParentVersionId.HasValue &&
+            !await csdl.TimetableVersions.AnyAsync(x => x.Id == phienBan.ParentVersionId && x.Status == TimetableStatus.Published)))
+            return KetQuaXuLy.Loi("Bản chính thức đã thay đổi. Hãy mở bản điều chỉnh mới.");
+        await csdl.Entry(phienBan).Collection(v=>v.Slots).LoadAsync();
         var baoCao = await KiemTraPhienBanAsync(maPhienBan);
         if (baoCao.CoXungDotCung)
         {
@@ -321,6 +336,7 @@ public class DichVuQuyTrinhThoiKhoaBieu
         });
 
         await csdl.SaveChangesAsync();
+        await tx.CommitAsync();
         return KetQuaXuLy.Ok(duLieuAnhChuKyPng is not null
             ? $"Đã ký số và công bố '{phienBan.Name}' thành công (Mã xác thực: {phienBan.SignatureHash?[..12]}...)."
             : $"Đã phê duyệt và công bố '{phienBan.Name}' thành công.");
@@ -464,7 +480,7 @@ public class DichVuQuyTrinhThoiKhoaBieu
         if (maNamHoc.HasValue)
             truyVan = truyVan.Where(log => log.AcademicTermId == maNamHoc.Value || log.AcademicTermId == null);
 
-        return await truyVan.OrderByDescending(log => log.Timestamp).Take(200).ToListAsync();
+        return await truyVan.OrderByDescending(log => log.Timestamp).ThenByDescending(log=>log.Id).ToListAsync();
     }
 
     public async Task<List<SystemNotification>> LayThongBaoChoNguoiDungAsync(AppUser? nguoiDung)

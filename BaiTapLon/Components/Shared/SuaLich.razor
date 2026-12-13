@@ -1,0 +1,596 @@
+﻿@inject DieuChinhLich Service
+@inject DichVuXepLichTuDong Scheduler
+@inject BoKiemTraXungDotLich Rules
+@inject DichVuTraCuuVaBaoCao Reports
+@inject DichVuDaoTaoVaRangBuoc Training
+@if (ctx != null && Data?.PhienBanLich != null)
+{
+    <section class="mcard cardbody edit-panel">
+        <div class="edit-filter-grid">
+            @if (!Rooms)
+            {
+                <label class="field">Môn học
+                    <select aria-label="Môn học" @bind="subjectId">
+                        <option value="">-- Tất cả môn học --</option>
+                        @foreach (var sub in SubjectOptions)
+                        {
+                            <option value="@sub.Id">@sub.ShortCode - @sub.Name</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">Khoa / Đơn vị
+                    <select aria-label="Đơn vị" @bind="departmentId">
+                        <option value="">-- Tất cả đơn vị --</option>
+                        @foreach (var dept in DepartmentOptions)
+                        {
+                            <option value="@dept.Id">@dept.Code - @dept.Name</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">Số tín chỉ
+                    <select aria-label="Số tín chỉ" @bind="credits">
+                        <option value="">-- Tất cả tín chỉ --</option>
+                        @foreach (var c in CreditOptions)
+                        {
+                            <option value="@c">@c tín chỉ</option>
+                        }
+                    </select>
+                </label>
+            }
+            else
+            {
+                <label class="field">Phòng học
+                    <select aria-label="Phòng học" @bind="roomId">
+                        <option value="">-- Tất cả phòng học --</option>
+                        @foreach (var r in ctx.DanhMucPhongHoc.Values.OrderBy(r => r.Code))
+                        {
+                            <option value="@r.Id">@r.Code - @r.Name</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">Lớp học
+                    <select aria-label="Lớp học" @bind="classId">
+                        <option value="">-- Tất cả lớp học --</option>
+                        @foreach (var c in ctx.DanhMucLop.Values.OrderBy(c => c.Code))
+                        {
+                            <option value="@c.Id">@c.Code - @c.Name</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">Tuần hiển thị
+                    <select aria-label="Tuần" @bind="week" @bind:after="Reset">
+                        @for (int w = 1; w <= ctx.NamHoc.TotalWeeks; w++)
+                        {
+                            <option value="@w">Tuần @w (@DieuChinhLich.Ngay(ctx.NamHoc, w, 2).ToString("dd/MM"))</option>
+                        }
+                    </select>
+                </label>
+            }
+            <label class="field">Loại buổi
+                <select aria-label="Loại buổi" @bind="kind"><option value="">Học và thi</option><option>Học</option><option>Thi</option></select>
+            </label>
+            @if (Filtering)
+            {
+                <div style="align-self:end;">
+                    <button class="mbtn small" @onclick="ClearFilters">✕ Xóa lọc</button>
+                </div>
+            }
+        </div>
+        @if (Editable)
+        {
+            @if (!Rooms)
+            {
+                @if (missing.Count > 0)
+                {
+                    <details class="addmissing"><summary>Bổ sung buổi còn thiếu <span class="tag amber">@missing.Count</span></summary><div class="actions">
+                    <select aria-label="Hạng mục thiếu" @bind="missingIndex">@for(int i=0;i<missing.Count;i++){<option value="@i">@missing[i].Label</option>}</select>
+                    <label>Tuần <input type="number" min="1" max="@ctx.NamHoc.TotalWeeks" @bind="addWeek"/></label>
+                    <label>Thứ <input type="number" min="2" max="7" @bind="addDay"/></label>
+                    <label>Tiết đầu <input type="number" min="1" max="8" @bind="addPeriod"/></label>
+                    <label>Số tiết <input type="number" min="1" max="4" @bind="addLength"/></label>
+                    <label>Phòng <select @bind="addRoom">@foreach(var r in ctx.DanhMucPhongHoc.Values.OrderBy(r => r.Code)){<option value="@r.Id">@r.Code</option>}</select></label>
+                    <button class="mbtn success" @onclick="AddMissing">Lưu buổi bổ sung</button></div></details>
+                }
+            }
+            else
+            {
+                <div class="actions">
+                    <button class="mbtn amber" @onclick="SuggestRooms">✦ Gợi ý xếp lại phòng tuần @week</button>
+                    @if (needsRoomChange.Count > 0 && all.Any(x => x.WeekNumber == week && needsRoomChange.Contains(x.Id)))
+                    {
+                        <button class="mbtn success" disabled="@busy" @onclick="ConfirmAllValidRoomsInWeekAsync">✓ Xác nhận tất cả phòng hợp lệ tuần @week</button>
+                    }
+                </div>
+                @if (PendingRoomWeeks.Count > 0)
+                {
+                    <div class="notice warn pickhint">
+                        <span>Có <b>@needsRoomChange.Count</b> buổi mới đổi lịch học/thi (phòng cũ màu xám gạch ngang, phòng mới chờ xác nhận màu xanh biển — bấm vào ô xanh biển để đổi phòng khác hoặc bấm lại trực tiếp ô đó để xác nhận sang xanh lá):</span>
+                        <div class="actions">
+                            @foreach (var wk in PendingRoomWeeks)
+                            {
+                                <button class="mbtn small @(wk.Week == week ? "primary" : "")" @onclick="() => JumpWeek(wk.Week)">Tuần @wk.Week (@wk.Count)</button>
+                            }
+                        </div>
+                    </div>
+                }
+                @if (BusyConflictWeeks.Count > 0)
+                {
+                    <div class="notice warn pickhint">
+                        <span>Có <b>@busyConflicts.Count</b> buổi trùng <b>lịch bận giảng viên</b> (ô màu cam — bấm chọn ô cam để đổi sang giảng viên khác cùng Khoa hoặc đổi phòng/dời lịch):</span>
+                        <div class="actions">
+                            @foreach (var wk in BusyConflictWeeks)
+                            {
+                                <button class="mbtn small @(wk.Week == week ? "primary" : "")" @onclick="() => JumpWeek(wk.Week)">Tuần @wk.Week (@wk.Count)</button>
+                            }
+                        </div>
+                    </div>
+                }
+            }
+            @if (!Rooms && busyConflicts.Count > 0)
+            {
+                <div class="notice warn">
+                    <b>⚠ Cảnh báo lịch bận giảng viên:</b> Phát hiện <b>@busyConflicts.Count</b> buổi học/thi bị trùng với ngày/tiết giáo viên đã đăng ký bận (đã tô <b>màu cam</b> trên lưới bên dưới — bấm chọn ô màu cam để <b>đổi sang GV khác cùng Khoa cho buổi đó</b> hoặc dời sang lịch trống khác).
+                </div>
+            }
+            @if (source == null)
+            {
+                <div class="notice edit-guide">
+                    @if (Rooms)
+                    {
+                        <span><b>Hướng dẫn nhanh:</b> Bấm vào buổi <b>màu xanh biển (Chờ xác nhận)</b> để chọn: bấm vào phòng trống <b>viền xanh nét đứt</b> để đổi phòng khác, hoặc bấm lại trực tiếp vào chính ô đó để xác nhận chuyển sang <b>xanh lá</b>.</span>
+                    }
+                    else
+                    {
+                        <span><b>Hướng dẫn nhanh:</b> Bấm trực tiếp vào một buổi trên lưới bên dưới để chọn (ô sẽ đổi sang màu nổi bật), sau đó bấm vào ô <b>viền xanh nét đứt</b> để dời sang lịch mới.</span>
+                    }
+                </div>
+            }
+        }
+        @if (pending.Count > 0)
+        {
+            <ul class="pending-list">@foreach (var m in pending.Values) { <li><span>@Describe(m)</span> <button class="mbtn small danger" @onclick="() => Remove(m.SlotId)">Bỏ</button></li> }</ul>
+            <button class="mbtn primary" @onclick="() => dialog = true">Xác nhận @pending.Count thay đổi</button>
+        }
+        @if (!string.IsNullOrEmpty(message)) { <div class="notice" role="status">@message</div> }
+    </section>
+    @if (source != null)
+    {
+        <div class="notice warn pickhint-sticky">
+            <div class="pickhint-info">
+                <b>Đang chọn:</b> @source.ClassGroup?.Code · @source.Subject?.Name @(source.IsExam ? "(Thi)" : "")
+                <span class="tag blue">Tuần @source.WeekNumber · Thứ @source.DayOfWeek · tiết @source.StartPeriod–@(source.StartPeriod + source.PeriodCount - 1) · P.@source.Room?.Code · GV: @source.Teacher?.FullName</span>
+                @if (busyConflicts.Contains(source.Id) && busyConflictNotes.TryGetValue(source.Id, out var noteBusy))
+                {
+                    <span class="tag amber">⚠ @noteBusy</span>
+                }
+                <span class="tag green">@(Rooms ? $"{roomTargets.Count} phòng trống hợp lệ" : $"{targets.Count} ô trống hợp lệ")</span>
+                @if (Rooms && needsRoomChange.Contains(source.Id))
+                {
+                    <span class="muted" style="font-size:12.5px;">Bấm lại trực tiếp ô đang chọn để xác nhận P.@source.Room?.Code (→ xanh lá), hoặc chọn phòng trống viền xanh.</span>
+                }
+            </div>
+            <div class="actions">
+                @if (Editable && deptTeachers.Count > 0)
+                {
+                    <select aria-label="Đổi giảng viên cùng khoa" style="max-width:250px; padding:4px 8px; border-radius:8px; border:1px solid #cbd5e1; font-size:12.5px;" @bind="substituteTeacherId" disabled="@busy">
+                        <option value="0">-- Đổi GV cùng Khoa (@TenKhoaBuoiDangChon) --</option>
+                        @foreach (var item in deptTeachers)
+                        {
+                            <option value="@item.Teacher.Id" disabled="@(!item.Available)">
+                                @(item.Available ? "✓" : "✖") @item.Teacher.Code · @item.Teacher.FullName (@item.Note)
+                            </option>
+                        }
+                    </select>
+                    <button class="mbtn small primary" disabled="@(busy || substituteTeacherId <= 0)" @onclick="ChangeTeacherAsync">↻ Đổi GV buổi này</button>
+                }
+                @if (Rooms && Editable && needsRoomChange.Contains(source.Id))
+                {
+                    <button class="mbtn small success" disabled="@busy" @onclick="() => ConfirmCurrentRoomAsync(source)">✓ Xác nhận P.@source.Room?.Code</button>
+                }
+                @if (!Rooms && Editable)
+                {
+                    <button class="mbtn small danger" @onclick="DeleteSelectedAsync">🗑 Xóa buổi này</button>
+                }
+                <button class="mbtn small" @onclick="CancelSelection">Hủy chọn</button>
+            </div>
+        </div>
+    }
+    @if (!Rooms)
+    {
+        <BangThoiKhoaBieu52Tuan DuLieu="display" Edit="true" CanSelect="Editable" Match="@(Filtering ? Matches : null)" Targets="@(source == null ? null : targets.Keys.ToHashSet())" Selected="source" BusyConflicts="busyConflicts" BusyConflictNotes="busyConflictNotes" KhiChonBuoiHoc="Select" ChonO="Choose" HienThiPhongTrongCheDoLop="true" />
+    }
+    else
+    {
+        <LuoiPhong Slots="roomSlots" Rooms="ctx.DanhMucPhongHoc.Values" Week="week" Term="ctx.NamHoc" Edit="true" Match="@(Filtering ? Matches : null)" SelectSlot="Select" Selected="source" Available="roomTargets" PickRoom="PickRoom" ConfirmRoom="ConfirmCurrentRoomAsync" CancelSelect="CancelSelection" Problems="problems" NeedsRoomChange="needsRoomChange" RoomConfirmed="roomConfirmed" BusyConflicts="busyConflicts" BusyConflictNotes="busyConflictNotes" />
+    }
+    @if (dialog)
+    {
+        <div class="modalback show"><section class="mmodal" role="dialog" aria-label="Xác nhận điều chỉnh">
+          <div class="modalhead"><h3>@(Rooms ? "Xác nhận đổi phòng" : "Sự kiện đột xuất & học/thi bù")</h3></div><div class="modalbody">
+          <ul class="pending-list">@foreach (var m in pending.Values) { <li><span>@Describe(m)</span></li> }</ul>
+          @if (!Rooms) { <label class="field">Tên sự kiện/nhiệm vụ<input maxlength="180" @bind="title" /></label>
+            <label class="field">Nội dung chi tiết<textarea maxlength="400" @bind="detail"></textarea></label> }
+          @if (!string.IsNullOrEmpty(message)) { <div class="notice warn">@message</div> }</div><div class="modalfoot"><button class="mbtn" @onclick="() => dialog = false">Quay lại</button>
+          <button class="mbtn primary" disabled="@busy" @onclick="Save">Lưu thay đổi</button></div>
+        </section></div>
+    }
+}
+@code {
+    [Parameter] public DuLieuThoiKhoaBieuNam? Data { get; set; }
+    [Parameter] public bool Rooms { get; set; }
+    [Parameter] public EventCallback Reload { get; set; }
+    [CascadingParameter] private Task<AuthenticationState>? Auth { get; set; }
+    private BoiCanhXepLich? ctx;
+    private DuLieuThoiKhoaBieuNam display = new();
+    private List<ScheduleSlot> all = new(), roomSlots = new();
+    private ScheduleSlot? source;
+    private int? subjectId, departmentId, credits, roomId, classId;
+    private string kind = "", title = "", detail = "", message = "";
+    private int week = 1, substituteTeacherId;
+    private bool dialog, busy;
+    private Dictionary<(int, int, int), DichDen> targets = new();
+    private HashSet<int> problems = new(), roomTargets = new(), needsRoomChange = new(), roomConfirmed = new(), busyConflicts = new();
+    private Dictionary<int, string> busyConflictNotes = new();
+    private List<TeacherUnavailability> allTeacherBusy = new();
+    private List<(Teacher Teacher, bool Available, string Note)> deptTeachers = new();
+    private Dictionary<int, DichDen> pending = new();
+    private DuLieuThoiKhoaBieuNam? loaded;
+    private bool Editable => Data?.PhienBanLich?.Status is TimetableStatus.Draft or TimetableStatus.Rejected;
+
+    private IEnumerable<Subject> SubjectOptions
+    {
+        get
+        {
+            if (ctx is null) return Array.Empty<Subject>();
+            if (Data?.LopDangXem is not null)
+            {
+                var ids = ctx.DanhSachPhanCong.Where(x => x.ClassGroupId == Data.LopDangXem.Id).Select(x => x.SubjectId).ToHashSet();
+                var ofClass = ctx.DanhMucMonHoc.Values.Where(m => ids.Contains(m.Id)).OrderBy(m => m.Name).ToList();
+                if (ofClass.Count > 0) return ofClass;
+            }
+            return ctx.DanhMucMonHoc.Values.OrderBy(m => m.Name);
+        }
+    }
+
+    private IEnumerable<Department> DepartmentOptions => SubjectOptions
+        .Where(s => s.Department != null)
+        .Select(s => s.Department!)
+        .DistinctBy(d => d.Id)
+        .OrderBy(d => d.Name);
+
+    private IEnumerable<int> CreditOptions => SubjectOptions
+        .Select(s => s.Credits)
+        .Distinct()
+        .OrderBy(c => c);
+
+    private List<(int Week, int Count)> PendingRoomWeeks => all
+        .Where(s => needsRoomChange.Contains(s.Id))
+        .GroupBy(s => s.WeekNumber)
+        .OrderBy(g => g.Key)
+        .Select(g => (g.Key, g.Count()))
+        .ToList();
+
+    private List<(int Week, int Count)> BusyConflictWeeks => all
+        .Where(s => busyConflicts.Contains(s.Id))
+        .GroupBy(s => s.WeekNumber)
+        .OrderBy(g => g.Key)
+        .Select(g => (g.Key, g.Count()))
+        .ToList();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(loaded, Data) || Data?.PhienBanLich == null) return;
+        loaded = Data; Reset(); display = Data;
+        ctx = await Scheduler.XayDungBoiCanhXepLichAsync(Data.NamHoc!.Id);
+        all = (await Reports.LayDuLieuThoiKhoaBieuNamAsync(ctx.NamHoc.Id, maPhienBanCuThe: Data.PhienBanLich.Id)).DanhSachBuoiHoc;
+        missing.Clear(); missingIndex = 0; addRoom = ctx.DanhMucPhongHoc.Keys.FirstOrDefault();
+        foreach (var pc in ctx.DanhSachPhanCong.Where(x => x.ClassGroupId == Data.LopDangXem?.Id))
+        {
+            var slots = all.Where(x => x.TeachingAssignmentId == pc.Id && x.Status != SlotStatus.CancelledByEvent).ToList();
+            var subject = ctx.DanhMucMonHoc[pc.SubjectId];
+            int left = pc.TotalPeriods - slots.Where(x => !x.IsExam).Sum(x => x.PeriodCount);
+            if (left > 0) missing.Add((pc.Id, false, $"{subject.Name} · thiếu {left} tiết"));
+            if (subject.HasFinalExam && !slots.Any(x => x.IsExam)) missing.Add((pc.Id, true, $"{subject.Name} · thiếu buổi thi"));
+        }
+
+        needsRoomChange.Clear();
+        roomConfirmed.Clear();
+        busyConflicts.Clear();
+        busyConflictNotes.Clear();
+        allTeacherBusy = await Training.LayLichBanGiaoVienAsync(ctx.NamHoc.Id);
+        foreach (var s in all.Where(x => x.Status != SlotStatus.CancelledByEvent))
+        {
+            var hit = allTeacherBusy.FirstOrDefault(lb =>
+                lb.TeacherId == s.TeacherId &&
+                BoKiemTraXungDotLich.KhopLichBan(lb, ctx.NamHoc, s.WeekNumber, s.DayOfWeek, s.StartPeriod, s.PeriodCount));
+            if (hit is not null)
+            {
+                busyConflicts.Add(s.Id);
+                var moc = hit.SpecificDate.HasValue ? hit.SpecificDate.Value.ToString("dd/MM/yyyy") : HienThiNhanTiengViet.LayTenThu(hit.DayOfWeek);
+                busyConflictNotes[s.Id] = $"GV {s.Teacher?.FullName} bận {moc} T{hit.StartPeriod}–{hit.EndPeriod}: {hit.Reason}";
+            }
+        }
+        var changes = await Service.LichSu(Data.PhienBanLich.Id);
+        var latestBySlot = changes.GroupBy(c => c.SlotId).ToDictionary(g => g.Key, g => g.First());
+        foreach (var s in all.Where(x => x.Status != SlotStatus.CancelledByEvent))
+        {
+            if (!latestBySlot.TryGetValue(s.Id, out var c)) continue;
+            if (!c.RoomOnly && !string.IsNullOrEmpty(c.Before)) needsRoomChange.Add(s.Id);
+            else if (c.RoomOnly) roomConfirmed.Add(s.Id);
+        }
+
+        roomSlots.Clear();
+        if (Rooms && ctx is not null)
+        {
+            roomSlots.AddRange(all.Where(x => x.Status != SlotStatus.CancelledByEvent));
+            foreach (var s in all.Where(x => x.Status != SlotStatus.CancelledByEvent && x.PositionChanged && x.OriginalWeek > 0 && x.OriginalRoom > 0).ToList())
+            {
+                var ghost = DieuChinhLich.Chuyen(s, new(s.Id, s.Revision, s.OriginalWeek!.Value, s.OriginalDay!.Value, s.OriginalPeriod!.Value, s.OriginalRoom!.Value), ctx);
+                ghost.Room = ctx.DanhMucPhongHoc.GetValueOrDefault(ghost.RoomId);
+                ghost.IsOriginalPosition = true;
+                roomSlots.Add(ghost);
+            }
+        }
+        if (!Rooms && ctx is not null)
+        {
+            foreach (var s in display.DanhSachBuoiHoc.Where(x => x.PositionChanged && x.OriginalWeek > 0).ToList())
+            {
+                var ghost = DieuChinhLich.Chuyen(s, new(s.Id, s.Revision, s.OriginalWeek!.Value, s.OriginalDay!.Value, s.OriginalPeriod!.Value, s.OriginalRoom!.Value), ctx);
+                ghost.Room = ctx.DanhMucPhongHoc.GetValueOrDefault(ghost.RoomId); ghost.IsOriginalPosition = true;
+                display.DanhSachBuoiHoc.Add(ghost);
+            }
+        }
+        RefreshProblems();
+    }
+
+    private void Reset() { CancelSelection(); pending.Clear(); dialog = false; message = ""; RefreshProblems(); }
+    private void ClearFilters() { subjectId = departmentId = credits = roomId = classId = null; kind = ""; }
+    private void JumpWeek(int w) { week = w; Reset(); }
+    private void CancelSelection() { source = null; targets.Clear(); roomTargets.Clear(); deptTeachers.Clear(); substituteTeacherId = 0; }
+    private string TenKhoaBuoiDangChon => source is null || ctx is null
+        ? ""
+        : (ctx.DanhMucMonHoc.GetValueOrDefault(source.SubjectId)?.Department?.Code
+            ?? source.Teacher?.Department?.Code
+            ?? "Khoa");
+    private void Remove(int id) { pending.Remove(id); CancelSelection(); }
+    private List<(int Id, bool Exam, string Label)> missing = new();
+    private int missingIndex, addWeek = 1, addDay = 2, addPeriod = 1, addLength = 2, addRoom;
+
+    private async Task AddMissing()
+    {
+        if (missingIndex < 0 || missingIndex >= missing.Count) return;
+        var item = missing[missingIndex];
+        var (id, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+        var result = await Service.BoSung(Data!.PhienBanLich!.Id, item.Id, item.Exam, item.Exam ? 2 : addLength, new(0, 0, addWeek, addDay, addPeriod, addRoom), id);
+        if (result.ThanhCong)
+        {
+            await Reload.InvokeAsync();
+        }
+        message = result.ThongBao;
+    }
+
+    private bool Filtering => Rooms
+        ? (roomId.HasValue || classId.HasValue || kind.Length > 0)
+        : (subjectId.HasValue || departmentId.HasValue || credits.HasValue || kind.Length > 0);
+
+    private bool Matches(ScheduleSlot s)
+    {
+        return (Rooms
+            ? (!roomId.HasValue || s.RoomId == roomId.Value) && (!classId.HasValue || s.ClassGroupId == classId.Value)
+            : (!subjectId.HasValue || s.SubjectId == subjectId.Value) && (!departmentId.HasValue || s.Subject?.DepartmentId == departmentId.Value) && (!credits.HasValue || s.Subject?.Credits == credits.Value))
+            && (kind == "" || (kind == "Thi") == s.IsExam);
+    }
+
+    private List<ScheduleSlot> Working() => all.Select(x => pending.TryGetValue(x.Id, out var m) ? DieuChinhLich.Chuyen(x, m, ctx!) : x).ToList();
+    private bool Valid(ScheduleSlot s, DichDen dest, IEnumerable<ScheduleSlot> others)
+    {
+        var moved = DieuChinhLich.Chuyen(s, dest, ctx!);
+        if (Rules.KiemTraMotBuoiHoc(moved, others, ctx!, Rooms ? s.IsMakeup : true).CoXungDotCung)
+            return false;
+        if (!Rooms && allTeacherBusy.Any(lb =>
+                lb.TeacherId == moved.TeacherId &&
+                BoKiemTraXungDotLich.KhopLichBan(lb, ctx!.NamHoc, moved.WeekNumber, moved.DayOfWeek, moved.StartPeriod, moved.PeriodCount)))
+            return false;
+        return true;
+    }
+
+    private void RefreshProblems()
+    {
+        problems.Clear();
+        if (!Rooms || ctx == null) return;
+        var slots = all.Where(x => x.WeekNumber == week && x.Status != SlotStatus.CancelledByEvent).ToList();
+        foreach (var s in slots)
+            if (Rules.KiemTraMotBuoiHoc(s, slots, ctx, s.IsMakeup).DanhSachXungDotCung.Any(x => x.MaQuyTac is "BR03" or "BR05" or "BR04")) problems.Add(s.Id);
+    }
+
+    private void Select(ScheduleSlot s)
+    {
+        if (!Editable || s.IsOriginalPosition || s.Status == SlotStatus.CancelledByEvent || !Matches(s)) return;
+        CancelSelection(); source = s;
+
+        int khoaId = ctx!.DanhMucMonHoc.GetValueOrDefault(s.SubjectId)?.DepartmentId ?? s.Teacher?.DepartmentId ?? 0;
+        var sameSlotDay = all.Where(x => x.WeekNumber == s.WeekNumber && x.DayOfWeek == s.DayOfWeek && x.Status != SlotStatus.CancelledByEvent && x.Id != s.Id).ToList();
+        deptTeachers = ctx.DanhMucGiaoVien.Values
+            .Where(t => khoaId > 0 && t.DepartmentId == khoaId && t.Id != s.TeacherId)
+            .Select(t =>
+            {
+                bool trungGio = sameSlotDay.Any(x => x.TeacherId == t.Id && BoKiemTraXungDotLich.KiemTraTrungKhoangTiet(x.StartPeriod, x.PeriodCount, s.StartPeriod, s.PeriodCount));
+                bool banNgay = allTeacherBusy.Any(lb => lb.TeacherId == t.Id && BoKiemTraXungDotLich.KhopLichBan(lb, ctx.NamHoc, s.WeekNumber, s.DayOfWeek, s.StartPeriod, s.PeriodCount));
+                bool avail = !trungGio && !banNgay;
+                string note = trungGio ? "Trùng giờ dạy" : banNgay ? "Đã báo bận" : "Sẵn sàng dạy thay";
+                return (Teacher: t, Available: avail, Note: note);
+            })
+            .OrderByDescending(x => x.Available)
+            .ThenBy(x => x.Teacher.Code)
+            .ToList();
+        substituteTeacherId = deptTeachers.FirstOrDefault(x => x.Available).Teacher?.Id ?? 0;
+
+        var occupied = Working().ToLookup(x => (x.WeekNumber, x.DayOfWeek));
+        if (Rooms && ctx is not null)
+        {
+            foreach (var room in ctx!.DanhMucPhongHoc.Keys)
+                if (room != s.RoomId && Valid(s, new(s.Id, s.Revision, week, s.DayOfWeek, s.StartPeriod, room), occupied[(week, s.DayOfWeek)])) roomTargets.Add(room);
+            return;
+        }
+        var rooms = ctx!.DanhMucPhongHoc.Values.OrderByDescending(r => r.Id == s.RoomId).ThenBy(r => r.Capacity).ToList();
+        for (int w = 1; w <= ctx.NamHoc.TotalWeeks; w++)
+        for (int d = 2; d <= 7; d++)
+        for (int ca = 1; ca <= 4; ca++)
+        {
+            int p = (ca - 1) * 2 + 1;
+            if (w == s.WeekNumber && d == s.DayOfWeek && p == s.StartPeriod) continue;
+            var others = occupied[(w, d)];
+            if (others.Any(x => x.Status != SlotStatus.CancelledByEvent && x.Id != s.Id && (x.ClassGroupId == s.ClassGroupId || x.TeacherId == s.TeacherId) && x.StartPeriod < p + s.PeriodCount && p < x.StartPeriod + x.PeriodCount)) continue;
+            foreach (var r in rooms)
+            {
+                var m = new DichDen(s.Id, s.Revision, w, d, p, r.Id);
+                if (Valid(s, m, others)) { targets[(w, d, ca)] = m; break; }
+            }
+        }
+    }
+
+    private void Choose((int, int, int) key) { if (targets.TryGetValue(key, out var m)) Add(m); }
+    private void PickRoom(int id) { if (source != null && roomTargets.Contains(id)) Add(new(source.Id, source.Revision, week, source.DayOfWeek, source.StartPeriod, id)); }
+    private void Add(DichDen m) { pending[m.SlotId] = m; CancelSelection(); dialog = true; }
+
+    private string Describe(DichDen m)
+    {
+        var s = all.First(x => x.Id == m.SlotId);
+        return $"{s.ClassGroup?.Code} · {s.Subject?.Name} · {DieuChinhLich.ViTri(s, ctx!)} → {DieuChinhLich.ViTri(DieuChinhLich.Chuyen(s, m, ctx!), ctx!)}";
+    }
+
+    private void SuggestRooms()
+    {
+        Reset(); var working = Working(); int unresolved = 0;
+        foreach (var s in working.Where(x => problems.Contains(x.Id) || needsRoomChange.Contains(x.Id)).ToList())
+        {
+            bool hasConflict = Rules.KiemTraMotBuoiHoc(s, working, ctx!, s.IsMakeup).CoXungDotCung;
+            if (!hasConflict && !needsRoomChange.Contains(s.Id)) continue;
+            var next = ctx!.DanhMucPhongHoc.Values.OrderBy(r => r.Capacity)
+                .Where(r => r.Id != s.RoomId)
+                .Select(r => new DichDen(s.Id, s.Revision, week, s.DayOfWeek, s.StartPeriod, r.Id))
+                .FirstOrDefault(m => Valid(s, m, working));
+            if (next == null) { unresolved++; continue; }
+            pending[s.Id] = next; working[working.IndexOf(s)] = DieuChinhLich.Chuyen(s, next, ctx);
+        }
+        message = $"{pending.Count} buổi đề xuất đổi phòng. {unresolved} buổi chưa tìm được phòng phù hợp.";
+    }
+
+    private async Task ConfirmAllValidRoomsInWeekAsync()
+    {
+        if (Data?.PhienBanLich == null || ctx == null || busy) return;
+        busy = true;
+        try
+        {
+            var working = Working();
+            var targetsInWeek = all
+                .Where(x => x.WeekNumber == week && x.Status != SlotStatus.CancelledByEvent && needsRoomChange.Contains(x.Id))
+                .Where(s => !Rules.KiemTraMotBuoiHoc(s, working, ctx, s.IsMakeup).CoXungDotCung)
+                .Select(s => new DichDen(s.Id, s.Revision, s.WeekNumber, s.DayOfWeek, s.StartPeriod, s.RoomId))
+                .ToList();
+
+            if (targetsInWeek.Count == 0)
+            {
+                message = $"Không có buổi chờ xác nhận phòng nào hợp lệ trong tuần {week}.";
+                return;
+            }
+
+            var (id, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+            var res = await Service.Luu(Data.PhienBanLich.Id, targetsInWeek, "Xác nhận hàng loạt phòng hợp lệ", $"Tuần {week}: {targetsInWeek.Count} buổi", id, rooms: true);
+            message = res.ThongBao;
+            if (res.ThanhCong)
+            {
+                CancelSelection();
+                await Reload.InvokeAsync();
+                message = res.ThongBao;
+            }
+        }
+        finally { busy = false; }
+    }
+
+    private async Task DeleteSelectedAsync()
+    {
+        if (source == null || Data?.PhienBanLich == null || busy) return;
+        busy = true;
+        try
+        {
+            var (id, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+            var result = await Service.XoaBuoi(Data.PhienBanLich.Id, source.Id, "Xóa thủ công từ biểu mẫu", id);
+            message = result.ThongBao;
+            CancelSelection();
+            if (result.ThanhCong)
+            {
+                await Reload.InvokeAsync();
+            }
+        }
+        finally { busy = false; }
+    }
+
+    private async Task ChangeTeacherAsync()
+    {
+        if (busy || source == null || Data?.PhienBanLich == null || !Editable || substituteTeacherId <= 0) return;
+        busy = true;
+        try
+        {
+            var (id, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+            var result = await Service.DoiGiaoVienBuoi(
+                Data.PhienBanLich.Id,
+                source.Id,
+                source.Revision,
+                substituteTeacherId,
+                "Đổi giảng viên cùng Khoa cho buổi học",
+                id);
+            message = result.ThongBao;
+            if (result.ThanhCong)
+            {
+                CancelSelection();
+                await Reload.InvokeAsync();
+                message = result.ThongBao;
+            }
+        }
+        finally { busy = false; }
+    }
+
+    private async Task ConfirmCurrentRoomAsync(ScheduleSlot s)
+    {
+        if (busy || Data?.PhienBanLich == null || !Editable) return;
+        busy = true;
+        try
+        {
+            var (id, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+            var move = new List<DichDen> { new(s.Id, s.Revision, s.WeekNumber, s.DayOfWeek, s.StartPeriod, s.RoomId) };
+            var result = await Service.Luu(Data.PhienBanLich.Id, move, "Xác nhận phòng học", $"Giữ phòng tự chọn {s.Room?.Code} sau khi đổi lịch", id, rooms: true);
+            message = result.ThongBao;
+            if (result.ThanhCong)
+            {
+                CancelSelection();
+                await Reload.InvokeAsync();
+                message = $"Đã xác nhận giữ phòng {s.Room?.Code}.";
+            }
+        }
+        catch (Exception ex) when (ex is Microsoft.EntityFrameworkCore.DbUpdateException or Microsoft.Data.SqlClient.SqlException)
+        {
+            message = "Dữ liệu vừa thay đổi. Hãy tải lại lịch.";
+        }
+        finally { busy = false; }
+    }
+
+    private async Task Save()
+    {
+        if (busy) return; busy = true;
+        try
+        {
+            var (id, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+            var result = await Service.Luu(Data!.PhienBanLich!.Id, pending.Values.ToList(), Rooms ? "Điều chỉnh phòng" : title, detail, id, Rooms);
+            message = result.ThongBao;
+            if (result.ThanhCong)
+            {
+                dialog = false; pending.Clear(); title = detail = "";
+                await Reload.InvokeAsync();
+                message = result.ThongBao;
+            }
+        }
+        catch (Exception ex) when (ex is Microsoft.EntityFrameworkCore.DbUpdateException or Microsoft.Data.SqlClient.SqlException) { message = "Dữ liệu vừa thay đổi. Hãy tải lại lịch."; }
+        finally { busy = false; }
+    }
+}

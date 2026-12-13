@@ -1,0 +1,90 @@
+@inject DichVuHuongDanAi HuongDan
+
+<section class="mcard cardbody mt-4 wf-complete-bar">
+    <div>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <h3 style="margin:0; font-size:15px; color:var(--navy);">Hoàn tất Giai đoạn @BuocHienTai · @TenBuoc</h3>
+            @if (_daThongBao)
+            {
+                <span class="tag green">✓ Đã gửi thông báo AI</span>
+            }
+        </div>
+        <div class="muted" style="font-size:12.5px; margin-top:2px;">
+            Bấm nút bên phải sau khi đã chỉnh sửa xong giai đoạn này để Trợ lý AI nói thông báo và hướng dẫn sang bước tiếp theo.
+        </div>
+    </div>
+    <div class="actions">
+        <button class="mbtn success" disabled="@_dangGui" @onclick="XacNhanAsync">
+            @(_dangGui ? "Đang gửi AI..." : $"✓ Xác nhận xong Giai đoạn {BuocHienTai}")
+        </button>
+    </div>
+</section>
+
+@code {
+    [Parameter] public int BuocHienTai { get; set; } = 1;
+    [Parameter] public int TermId { get; set; }
+    [Parameter] public int VersionId { get; set; }
+    [Parameter] public string? TomTat { get; set; }
+
+    private bool _dangGui;
+    private bool _daThongBao;
+
+    private string TenBuoc => BuocHienTai switch
+    {
+        1 => "Xếp lịch tự động",
+        2 => "Sửa lịch học/thi",
+        3 => "Sửa lịch phòng học",
+        _ => "Báo cáo tổng kết, Ký số & Công bố"
+    };
+
+    private async Task XacNhanAsync()
+    {
+        if (_dangGui) return;
+        _dangGui = true;
+        try
+        {
+            var tb = BuocHienTai switch
+            {
+                1 => new ThongBaoBuocAi(
+                    "Giai đoạn 1 · Xếp lịch tự động",
+                    string.IsNullOrWhiteSpace(TomTat) ? "Đã hoàn thành xếp lịch tự động." : TomTat!,
+                    "Giai đoạn 2 · Sửa lịch học/thi",
+                    "/timetable-manage",
+                    "Sang Sửa lịch học/thi",
+                    TermId,
+                    VersionId),
+                2 => new ThongBaoBuocAi(
+                    "Giai đoạn 2 · Sửa lịch học/thi",
+                    string.IsNullOrWhiteSpace(TomTat) ? "Đã hoàn thành chỉnh sửa lịch học và lịch thi." : TomTat!,
+                    "Giai đoạn 3 · Sửa lịch phòng học",
+                    "/room-manage",
+                    "Sang Sửa lịch phòng học",
+                    TermId,
+                    VersionId),
+                3 => new ThongBaoBuocAi(
+                    "Giai đoạn 3 · Sửa lịch phòng học",
+                    string.IsNullOrWhiteSpace(TomTat) ? "Đã hoàn thành kiểm tra và sắp xếp phòng học." : TomTat!,
+                    "Giai đoạn 4 · Báo cáo tổng kết, Ký số & Công bố",
+                    "/reports",
+                    "Sang Báo cáo & Công bố",
+                    TermId,
+                    VersionId),
+                _ => new ThongBaoBuocAi(
+                    "Giai đoạn 4 · Báo cáo, Ký số & Công bố",
+                    string.IsNullOrWhiteSpace(TomTat) ? "Đã hoàn tất báo cáo tổng kết, ký số và công bố lịch." : TomTat!,
+                    "Tra cứu Thời khóa biểu, Lịch hội trường và xuất PDF chuẩn",
+                    "/lookup",
+                    "Xem Thời khóa biểu",
+                    TermId,
+                    VersionId)
+            };
+
+            await HuongDan.PhatThongBaoAsync(tb);
+            _daThongBao = true;
+        }
+        finally
+        {
+            _dangGui = false;
+        }
+    }
+}

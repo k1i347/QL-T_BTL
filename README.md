@@ -12,7 +12,7 @@
 
 - `BaiTapLon.slnx` — File solution Visual Studio / .NET
 - `BaiTapLon/` — Mã nguồn ứng dụng web Blazor (Models, Data, Services, Components, wwwroot)
-- `Database/` — Script SQL Server cho SSMS (`01_CreateSchema.sql`, `02_Views_Procedures_Triggers.sql`, `03_Sample_SSMS_Queries.sql`) và tài liệu [Database/README_SSMS.md](Database/README_SSMS.md)
+- `Database/` — Script SQL Server cho SSMS (`01_TaoBangCoSoDuLieu.sql`, `02_TaoView_ThuTuc_Trigger.sql`, `03_CauLenhMau_SSMS.sql`) và tài liệu [Database/HuongDan_SSMS.md](Database/HuongDan_SSMS.md)
 
 ## Chức năng chính
 
@@ -38,7 +38,7 @@ dotnet run
 dotnet run -- --run-acceptance-tests
 ```
 
-Xem chi tiết kết nối SSMS và danh sách Views/Procedures/Triggers tại [Database/README_SSMS.md](Database/README_SSMS.md).
+Xem chi tiết kết nối SSMS và danh sách Views/Procedures/Triggers tại [Database/HuongDan_SSMS.md](Database/HuongDan_SSMS.md).
 
 ## Tài khoản mẫu mặc định
 
