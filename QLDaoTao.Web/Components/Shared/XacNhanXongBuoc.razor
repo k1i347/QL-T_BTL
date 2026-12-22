@@ -1,0 +1,70 @@
+@inject DichVuHuongDanAi HuongDan
+
+<RadzenCard Variant="Variant.Outlined" class="rz-mt-4">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem">
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+            <RadzenIcon Icon="task_alt" Style="color:var(--rz-primary);" />
+            <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-m-0">
+                Hoàn tất Bước @BuocChuan · @TenBuoc
+            </RadzenText>
+            @if (_daThongBao)
+            {
+                <RadzenBadge BadgeStyle="BadgeStyle.Success" Shade="Shade.Lighter" IsPill="true" Text="Đã gửi thông báo AI" />
+            }
+        </RadzenStack>
+        <RadzenButton Text="@(_dangGui ? "Đang gửi AI..." : $"Xác nhận xong Bước {BuocChuan}")"
+                      Icon="check"
+                      ButtonStyle="ButtonStyle.Success"
+                      Size="ButtonSize.Small"
+                      IsBusy="@_dangGui"
+                      Disabled="@_dangGui"
+                      Click="XacNhanAsync" />
+    </RadzenStack>
+</RadzenCard>
+
+@code {
+    [Parameter] public int BuocHienTai { get; set; } = 5;
+    [Parameter] public int TermId { get; set; }
+    [Parameter] public int VersionId { get; set; }
+    [Parameter] public string? TomTat { get; set; }
+
+    private bool _dangGui;
+    private bool _daThongBao;
+    private int BuocChuan => Math.Clamp(BuocHienTai, 1, 7);
+
+    private string TenBuoc => BuocChuan switch
+    {
+        1 => "Khởi tạo đợt TKB",
+        2 => "Phân năm & Ghép/Tách lớp",
+        3 => "Khoa phân công giảng viên",
+        4 => "Đánh giá độ khả thi",
+        5 => "Xếp lịch tự động",
+        6 => "Xếp thủ công & Sửa lịch học/thi/phòng",
+        _ => "Báo cáo tổng kết, Ký số & Công bố"
+    };
+
+    private async Task XacNhanAsync()
+    {
+        if (_dangGui) return;
+        _dangGui = true;
+        try
+        {
+            var (nextTitle, nextHref, nextLabel) = BuocChuan switch
+            {
+                5 => ("Bước 6 · Xếp thủ công & Sửa lịch", "/timetable-manage", "Sang Sửa lịch học/thi"),
+                6 => ("Bước 7 · Báo cáo, Ký số & Công bố", "/reports", "Sang Báo cáo & Công bố"),
+                _ => ("Tra cứu Thời khóa biểu & Lịch hội trường", "/lookup", "Xem Thời khóa biểu")
+            };
+            var tb = new ThongBaoBuocAi(
+                $"Bước {BuocChuan} · {TenBuoc}",
+                string.IsNullOrWhiteSpace(TomTat) ? $"Đã hoàn thành {TenBuoc}." : TomTat!,
+                nextTitle, nextHref, nextLabel, TermId, VersionId);
+            await HuongDan.PhatThongBaoAsync(tb);
+            _daThongBao = true;
+        }
+        finally
+        {
+            _dangGui = false;
+        }
+    }
+}

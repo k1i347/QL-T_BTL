@@ -1,0 +1,498 @@
+@page "/reports"
+@attribute [Authorize(Roles = "Admin,LanhDao")]
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuTraCuuVaBaoCao DichVuBaoCao
+@inject DichVuQuyTrinhThoiKhoaBieu DichVuQuyTrinh
+@inject DieuChinhLich Edits
+@inject IWebHostEnvironment WebEnv
+@inject DialogService Dialogs
+@inject NotificationService ThongBaoRadzen
+
+<PageTitle>Báo cáo tổng kết & Xuất PDF</PageTitle>
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
+    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Báo cáo tổng kết & Xuất Thời khóa biểu PDF chuẩn" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+        <RadzenDropDown TValue="int" Data="@_danhSachNamHoc" ValueProperty="Id" TextProperty="AcademicYear" @bind-Value="_maNamHocDangChon" Change="@KhiDoiNamHocAsync" Style="width:190px;">
+            <Template Context="namHoc">@namHoc.AcademicYear - @namHoc.Name</Template>
+        </RadzenDropDown>
+        <RadzenLink Path="@($"/api/export/summary?termId={_maNamHocDangChon}{(_maPhienBanDangChon > 0 ? $"&versionId={_maPhienBanDangChon}" : "")}")" Target="_blank" Style="text-decoration:none;"><RadzenButton Text="Xuất PDF tổng kết" Icon="download" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" /></RadzenLink>
+        <RadzenLink Path="@($"/api/export/report?termId={_maNamHocDangChon}&type={LoaiBaoCaoHienTai}{(_maPhienBanDangChon > 0 ? $"&versionId={_maPhienBanDangChon}" : "")}")" Target="_blank" Style="text-decoration:none;"><RadzenButton Text="Xuất CSV" Icon="table_view" ButtonStyle="ButtonStyle.Success" Size="ButtonSize.Small" /></RadzenLink>
+    </RadzenStack>
+</RadzenStack>
+
+@if (!string.IsNullOrEmpty(_thongBaoTrangThai))
+{
+    <RadzenAlert AlertStyle="@(_thaoTacThanhCong ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => _thongBaoTrangThai = string.Empty" Shade="Shade.Lighter" class="rz-mb-3">@_thongBaoTrangThai</RadzenAlert>
+}
+
+<ThanhQuyTrinhLich BuocHienTai="7" />
+
+<RadzenCard Variant="Variant.Outlined" class="rz-mb-3">
+    <RadzenRow Gap="0.6rem" AlignItems="AlignItems.End">
+        <RadzenColumn Size="12" SizeMD="5">
+            <RadzenFormField Text="Phiên bản dữ liệu & Ký số" Variant="Variant.Outlined" Style="width:100%;">
+                <RadzenDropDown TValue="int" Data="@_danhSachPhienBan" ValueProperty="Id" TextProperty="Name" @bind-Value="_maPhienBanDangChon" Change="@KhiDoiPhienBanAsync" Style="width:100%;">
+                    <Template Context="pb">@{ var v = (TimetableVersion)pb; }@v.Name [@v.Status.ToLabel()] (@v.Slots.Count buổi)</Template>
+                </RadzenDropDown>
+            </RadzenFormField>
+        </RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="7">
+            @if (_phienBanHienTai is not null)
+            {
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem" Wrap="FlexWrap.Wrap" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.End">
+                    <RadzenBadge BadgeStyle="@(_phienBanHienTai.Status == TimetableStatus.Published ? BadgeStyle.Success : BadgeStyle.Warning)" Text="@_phienBanHienTai.Status.ToLabel()" />
+                    @if (!string.IsNullOrWhiteSpace(_phienBanHienTai.DigitalSignaturePath))
+                    {
+                        <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="@($"Đã ký: {_phienBanHienTai.SignedByName}")" title="@($"SHA-256: {_phienBanHienTai.SignatureHash}")" />
+                    }
+                    else { <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="Chưa ký số" /> }
+                    @if (_phienBanHienTai.Status is TimetableStatus.PendingApproval or TimetableStatus.Published)
+                    {
+                        <RadzenButton Text="Ký số (.png)" Icon="draw" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Click="MoHopThoaiKySoAsync" />
+                    }
+                    @if (_laAdmin && _phienBanHienTai.Status is TimetableStatus.Draft or TimetableStatus.Rejected)
+                    {
+                        <RadzenButton Text="Trình duyệt" Icon="send" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Disabled="_dangXuLy" Click="TrinhPheDuyetAsync" />
+                    }
+                    @if (_phienBanHienTai.Status == TimetableStatus.PendingApproval && !string.IsNullOrWhiteSpace(_phienBanHienTai.DigitalSignaturePath))
+                    {
+                        <RadzenButton Text="Duyệt & Công bố" Icon="check" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Success" Disabled="_dangXuLy" Click="DuyetVaCongBoAsync" />
+                    }
+                    @if (_phienBanHienTai.Status == TimetableStatus.PendingApproval)
+                    {
+                        <RadzenButton Text="Trả lại" Icon="undo" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger" Disabled="_dangXuLy" Click="MoHopThoaiTuChoiAsync" />
+                    }
+                </RadzenStack>
+            }
+        </RadzenColumn>
+    </RadzenRow>
+</RadzenCard>
+
+<RadzenRow Gap="0.75rem" class="rz-mb-3">
+    <RadzenColumn Size="6" SizeMD="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Caption" Text="Lịch lớp đã xếp" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" Style="margin:0; font-weight:800;">@_bangThongKeLop.Sum(x => x.SoTietChinhKhoa) t</RadzenText><RadzenText TextStyle="TextStyle.Caption" Text="@($"Đã thực hiện: {_bangThongKeLop.Sum(x => x.SoTietDaThucHien)} t")" /></RadzenCard></RadzenColumn>
+    <RadzenColumn Size="6" SizeMD="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Caption" Text="Buổi thi đã xếp" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" Style="margin:0; font-weight:800;">@_bangThongKeLop.Sum(x => x.SoBuoiThi)</RadzenText></RadzenCard></RadzenColumn>
+    <RadzenColumn Size="6" SizeMD="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Caption" Text="Lịch học bù" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" Style="margin:0; font-weight:800;">@_bangThongKeHocBu.Count</RadzenText></RadzenCard></RadzenColumn>
+    <RadzenColumn Size="6" SizeMD="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Caption" Text="Phòng quản lý" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" Style="margin:0; font-weight:800;">@_bangThongKePhong.Count</RadzenText></RadzenCard></RadzenColumn>
+</RadzenRow>
+
+<RadzenTabs SelectedIndex="@(_theDangMo - 1)" Change="@OnTabChangeAsync">
+    <Tabs>
+        <RadzenTabsItem Text="Lịch học + Thi các lớp">
+            <RadzenCard Variant="Variant.Outlined">
+                @if (_bangThongKeLop.Count > 0)
+                {
+                    <RadzenChart Style="height:230px;" class="rz-mb-3">
+                        <RadzenColumnSeries Data="@_bangThongKeLop" CategoryProperty="MaLop" ValueProperty="SoTietChinhKhoa" Title="Chính khóa" Fill="var(--rz-primary)" />
+                        <RadzenValueAxis Min="0"><RadzenGridLines Visible="true" /></RadzenValueAxis>
+                        <RadzenLegend Visible="false" />
+                    </RadzenChart>
+                }
+                <RadzenDataGrid TItem="DongThongKeLop" Data="@_bangThongKeLop" AllowPaging="true" PageSize="15" AllowSorting="true" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="DongThongKeLop" Property="MaLop" Title="Mã lớp" Width="115px"><Template Context="d"><b>@d.MaLop</b></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="DongThongKeLop" Property="TenLop" Title="Tên lớp" />
+                        <RadzenDataGridColumn TItem="DongThongKeLop" Property="TongTietKeHoach" Title="KH/năm" Width="85px" />
+                        <RadzenDataGridColumn TItem="DongThongKeLop" Property="SoTietChinhKhoa" Title="Chính khóa" Width="100px"><Template Context="d"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@d.SoTietChinhKhoa.ToString()" /></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="DongThongKeLop" Property="SoTietDaThucHien" Title="Đã dạy" Width="90px"><Template Context="d"><RadzenBadge BadgeStyle="BadgeStyle.Success" Text="@d.SoTietDaThucHien.ToString()" /></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="DongThongKeLop" Property="SoBuoiThi" Title="Thi" Width="80px"><Template Context="d"><RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="@($"{d.SoBuoiThi} buổi")" /></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="DongThongKeLop" Property="SoTietBiHoan" Title="Hoãn" Width="75px"><Template Context="d"><RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="@d.SoTietBiHoan.ToString()" /></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="DongThongKeLop" Property="SoTietHocBu" Title="Bù" Width="75px"><Template Context="d"><RadzenBadge BadgeStyle="BadgeStyle.Success" Text="@d.SoTietHocBu.ToString()" /></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="DongThongKeLop" Title="Xuất" Width="180px" Sortable="false">
+                            <Template Context="d">
+                                @{ var lop = _danhSachLopHoc.FirstOrDefault(l => l.Code == d.MaLop); }
+                                @if (lop is not null)
+                                {
+                                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                                        <RadzenLink Path="@($"/api/export/timetable?termId={_maNamHocDangChon}&classId={lop.Id}{(_maPhienBanDangChon > 0 ? $"&versionId={_maPhienBanDangChon}" : "")}&format=pdf&includeExams=true")" Target="_blank" Style="text-decoration:none;"><RadzenButton Text="PDF" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Primary" /></RadzenLink>
+                                        <RadzenLink Path="@($"/api/export/timetable?termId={_maNamHocDangChon}&classId={lop.Id}{(_maPhienBanDangChon > 0 ? $"&versionId={_maPhienBanDangChon}" : "")}&format=html&includeExams=true")" Target="_blank" Style="text-decoration:none;"><RadzenButton Text="In" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" /></RadzenLink>
+                                    </RadzenStack>
+                                }
+                            </Template>
+                        </RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+        </RadzenTabsItem>
+
+        <RadzenTabsItem Text="Tải giảng viên">
+            <RadzenCard Variant="Variant.Outlined">
+                @if (_bangThongKeGiaoVien.Count > 0)
+                {
+                    <RadzenChart Style="height:230px;" class="rz-mb-3">
+                        <RadzenColumnSeries Data="@(_bangThongKeGiaoVien.OrderByDescending(x => x.TongTietHieuLuc).Take(12).ToList())" CategoryProperty="MaGiaoVien" ValueProperty="TongTietHieuLuc" Title="Tổng tiết" Fill="var(--rz-secondary)" />
+                        <RadzenValueAxis Min="0"><RadzenGridLines Visible="true" /></RadzenValueAxis>
+                        <RadzenLegend Visible="false" />
+                    </RadzenChart>
+                }
+                <RadzenDataGrid TItem="DongThongKeGiaoVien" Data="@_bangThongKeGiaoVien" AllowPaging="true" PageSize="15" AllowSorting="true" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="DongThongKeGiaoVien" Property="MaGiaoVien" Title="Mã GV" Width="105px"><Template Context="d"><b>@d.MaGiaoVien</b></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="DongThongKeGiaoVien" Property="HoTen" Title="Giáo viên" />
+                        <RadzenDataGridColumn TItem="DongThongKeGiaoVien" Property="TenKhoa" Title="Đơn vị" />
+                        <RadzenDataGridColumn TItem="DongThongKeGiaoVien" Property="SoTietChinhKhoa" Title="Chính khóa" Width="100px" />
+                        <RadzenDataGridColumn TItem="DongThongKeGiaoVien" Property="SoTietHocBu" Title="Bù" Width="75px" />
+                        <RadzenDataGridColumn TItem="DongThongKeGiaoVien" Property="TongTietHieuLuc" Title="Tổng tiết" Width="95px"><Template Context="d"><b>@d.TongTietHieuLuc</b></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="DongThongKeGiaoVien" Property="TomTatQuyMo" Title="Quy mô" />
+                        <RadzenDataGridColumn TItem="DongThongKeGiaoVien" Title="Xuất" Width="150px" Sortable="false">
+                            <Template Context="d">
+                                @{ var gv = _danhSachGiaoVien.FirstOrDefault(x => x.Code == d.MaGiaoVien); }
+                                @if (gv is not null)
+                                {
+                                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                                        <RadzenLink Path="@($"/api/export/timetable?termId={_maNamHocDangChon}&teacherId={gv.Id}{(_maPhienBanDangChon > 0 ? $"&versionId={_maPhienBanDangChon}" : "")}&format=pdf&includeExams=true")" Target="_blank" Style="text-decoration:none;"><RadzenButton Text="PDF" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Primary" /></RadzenLink>
+                                        <RadzenLink Path="@($"/api/export/timetable?termId={_maNamHocDangChon}&teacherId={gv.Id}{(_maPhienBanDangChon > 0 ? $"&versionId={_maPhienBanDangChon}" : "")}&format=html&includeExams=true")" Target="_blank" Style="text-decoration:none;"><RadzenButton Text="In" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" /></RadzenLink>
+                                    </RadzenStack>
+                                }
+                            </Template>
+                        </RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+        </RadzenTabsItem>
+
+        <RadzenTabsItem Text="Sử dụng phòng">
+            <RadzenCard Variant="Variant.Outlined">
+                @if (_bangThongKePhong.Count > 0)
+                {
+                    <RadzenChart Style="height:230px;" class="rz-mb-3">
+                        <RadzenColumnSeries Data="@(_bangThongKePhong.Take(16).ToList())" CategoryProperty="MaPhong" ValueProperty="TyLeSuDungPhanTram" Title="Tỷ lệ (%)" Fill="var(--rz-success)" />
+                        <RadzenValueAxis Min="0"><RadzenGridLines Visible="true" /></RadzenValueAxis>
+                        <RadzenLegend Visible="false" />
+                    </RadzenChart>
+                }
+                <RadzenStack Gap="0.65rem">
+                    @foreach (var d in _bangThongKePhong)
+                    {
+                        <RadzenStack Gap="0">
+                            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween">
+                                <span><b>@d.MaPhong</b> — @d.TenPhong (@d.LoaiPhong · @d.SucChua chỗ)</span>
+                                <b>@d.SoTietSuDung / @d.KhungTietNam tiết (@d.TyLeSuDungPhanTram%)</b>
+                            </RadzenStack>
+                            <RadzenProgressBar TValue="double" Value="@(Math.Min(100, d.TyLeSuDungPhanTram))" ShowValue="false" Style="height:7px;" />
+                        </RadzenStack>
+                    }
+                </RadzenStack>
+            </RadzenCard>
+        </RadzenTabsItem>
+
+        <RadzenTabsItem Text="Lịch học bù">
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenDataGrid TItem="DongBaoCaoHocBu" Data="@_bangThongKeHocBu" AllowPaging="true" PageSize="15" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="DongBaoCaoHocBu" Property="TenSuKien" Title="Sự kiện" />
+                        <RadzenDataGridColumn TItem="DongBaoCaoHocBu" Property="MaLop" Title="Lớp" Width="105px" />
+                        <RadzenDataGridColumn TItem="DongBaoCaoHocBu" Property="TenMonHoc" Title="Môn" />
+                        <RadzenDataGridColumn TItem="DongBaoCaoHocBu" Property="TenGiaoVien" Title="GV" />
+                        <RadzenDataGridColumn TItem="DongBaoCaoHocBu" Property="LichGoc" Title="Tiết gốc" />
+                        <RadzenDataGridColumn TItem="DongBaoCaoHocBu" Property="LichHocBu" Title="Lịch bù"><Template Context="d"><b style="color:var(--rz-success);">@d.LichHocBu</b></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="DongBaoCaoHocBu" Property="MaPhong" Title="Phòng" Width="85px" />
+                        <RadzenDataGridColumn TItem="DongBaoCaoHocBu" Title="Trạng thái" Width="115px"><Template Context="d"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@d.TrangThai" /></Template></RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+        </RadzenTabsItem>
+
+        <RadzenTabsItem Text="Xung đột & Điều chỉnh">
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-2">
+                    Nhật ký điều chỉnh và kiểm toán được bảo vệ bất biến để phục vụ truy vết.
+                </RadzenAlert>
+                <RadzenDataGrid TItem="DongBaoCaoDieuChinh" Data="@_bangThongKeDieuChinh" AllowPaging="true" PageSize="15" Density="Density.Compact">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="DongBaoCaoDieuChinh" Title="Thời gian" Width="145px"><Template Context="d">@d.ThoiGian.ToString("dd/MM/yyyy HH:mm")</Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="DongBaoCaoDieuChinh" Title="Hành động" Width="145px"><Template Context="d"><RadzenBadge BadgeStyle="BadgeStyle.Light" Text="@d.HanhDong" /></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="DongBaoCaoDieuChinh" Property="LyDo" Title="Lý do" />
+                        <RadzenDataGridColumn TItem="DongBaoCaoDieuChinh" Property="NguoiThucHien" Title="Người thực hiện" Width="145px" />
+                        <RadzenDataGridColumn TItem="DongBaoCaoDieuChinh" Property="NguoiPheDuyet" Title="Người duyệt" Width="135px" />
+                        <RadzenDataGridColumn TItem="DongBaoCaoDieuChinh" Title="Cũ → Mới"><Template Context="d"><code>@d.GiaTriCu</code> → <code>@d.GiaTriMoi</code></Template></RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+        </RadzenTabsItem>
+
+        <RadzenTabsItem Text="So sánh phiên bản">
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenRow Gap="0.6rem" class="rz-mb-3">
+                    <RadzenColumn Size="12" SizeMD="4"><RadzenFormField Text="Phiên bản A" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_danhSachPhienBan" ValueProperty="Id" TextProperty="Name" @bind-Value="_verCompareA" Change="@(_ => TinhToanSoSanhAsync())" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="4"><RadzenFormField Text="Phiên bản B" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_danhSachPhienBan" ValueProperty="Id" TextProperty="Name" @bind-Value="_verCompareB" Change="@(_ => TinhToanSoSanhAsync())" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6" SizeMD="2"><RadzenFormField Text="Lọc lớp" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int?" Data="@_danhSachLopHoc" ValueProperty="Id" TextProperty="Code" @bind-Value="_compareClassId" AllowClear="true" Change="@(_ => TinhToanSoSanhAsync())" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6" SizeMD="2"><RadzenFormField Text="Lọc tuần" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int?" Min="1" Max="52" @bind-Value="_compareWeek" Change="@(_ => TinhToanSoSanhAsync())" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                </RadzenRow>
+
+                @if (_danhSachPhienBan.Count < 2)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">Cần ít nhất 2 phiên bản lịch để so sánh.</RadzenAlert>
+                }
+                else
+                {
+                    <RadzenRow Gap="0.6rem" class="rz-mb-3">
+                        <RadzenColumn Size="6" SizeMD="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Caption" Text="@($"Bản A (#{_verCompareA})")" /><RadzenText TextStyle="TextStyle.H5" Style="margin:0; font-weight:800;">@_tongBuoiCompareA buổi</RadzenText></RadzenCard></RadzenColumn>
+                        <RadzenColumn Size="6" SizeMD="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Caption" Text="@($"Bản B (#{_verCompareB})")" /><RadzenText TextStyle="TextStyle.H5" Style="margin:0; font-weight:800;">@_tongBuoiCompareB buổi</RadzenText></RadzenCard></RadzenColumn>
+                        <RadzenColumn Size="6" SizeMD="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Caption" Text="Tuần chênh lệch" /><RadzenText TextStyle="TextStyle.H5" Style="margin:0; font-weight:800;">@_soSanhTheoTuan.Count</RadzenText></RadzenCard></RadzenColumn>
+                        <RadzenColumn Size="6" SizeMD="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Caption" Text="Giữ nguyên / Thay đổi" /><RadzenText TextStyle="TextStyle.H5" Style="margin:0; font-weight:800;">@_buoiTrungViTri / @_buoiThayDoi.Count</RadzenText></RadzenCard></RadzenColumn>
+                    </RadzenRow>
+
+                    <RadzenDataGrid TItem="DongSoSanhChiTiet" Data="@_buoiThayDoi" AllowPaging="true" PageSize="20" Density="Density.Compact" EmptyText="Không phát hiện sai khác (bao gồm cả GV, giám thị 2, thời lượng và phòng).">
+                        <Columns>
+                            <RadzenDataGridColumn TItem="DongSoSanhChiTiet" Property="MaLop" Title="Lớp" Width="110px"><Template Context="d"><b>@d.MaLop</b></Template></RadzenDataGridColumn>
+                            <RadzenDataGridColumn TItem="DongSoSanhChiTiet" Property="TenMon" Title="Môn học" />
+                            <RadzenDataGridColumn TItem="DongSoSanhChiTiet" Title="Loại" Width="80px"><Template Context="d"><RadzenBadge BadgeStyle="@(d.Loai == "Thi" ? BadgeStyle.Warning : BadgeStyle.Info)" Text="@d.Loai" /></Template></RadzenDataGridColumn>
+                            <RadzenDataGridColumn TItem="DongSoSanhChiTiet" Property="MoTaA" Title="@($"Bản A (#{_verCompareA})")" />
+                            <RadzenDataGridColumn TItem="DongSoSanhChiTiet" Property="MoTaB" Title="@($"Bản B (#{_verCompareB})")" />
+                        </Columns>
+                    </RadzenDataGrid>
+                }
+            </RadzenCard>
+        </RadzenTabsItem>
+    </Tabs>
+</RadzenTabs>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? TrangThaiXacThucTask { get; set; }
+    private sealed record DongSoSanhTuan(int Tuan, string KhoangNgay, int SoBuoiA, int SoBuoiB, int ChenhLech);
+    private sealed record DongSoSanhChiTiet(string MaLop, string TenMon, string Loai, string MoTaA, string MoTaB);
+
+    private int _theDangMo = 1, _maNamHocDangChon, _maPhienBanDangChon;
+    private int _verCompareA, _verCompareB, _tongBuoiCompareA, _tongBuoiCompareB, _buoiTrungViTri;
+    private int? _compareClassId, _compareWeek;
+    private string _thongBaoTrangThai = "";
+    private bool _thaoTacThanhCong, _dangXuLy, _laAdmin;
+
+    private List<AcademicTerm> _danhSachNamHoc = new();
+    private List<ClassGroup> _danhSachLopHoc = new();
+    private List<Teacher> _danhSachGiaoVien = new();
+    private List<TimetableVersion> _danhSachPhienBan = new();
+    private TimetableVersion? _phienBanHienTai;
+    private List<DongThongKeLop> _bangThongKeLop = new();
+    private List<DongThongKeGiaoVien> _bangThongKeGiaoVien = new();
+    private List<DongThongKePhongHoc> _bangThongKePhong = new();
+    private List<DongBaoCaoHocBu> _bangThongKeHocBu = new();
+    private List<DongBaoCaoDieuChinh> _bangThongKeDieuChinh = new();
+    private List<DongSoSanhTuan> _soSanhTheoTuan = new();
+    private List<DongSoSanhChiTiet> _buoiThayDoi = new();
+
+    private string LoaiBaoCaoHienTai => _theDangMo switch { 1 => "classes", 2 => "teachers", 3 => "rooms", 4 => "makeup", 5 => "adjustments", _ => "classes" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (_, vaiTro, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        _laAdmin = vaiTro == UserRole.Admin;
+        _danhSachNamHoc = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        _danhSachLopHoc = await DichVuDanhMuc.LayDanhSachLopHocAsync();
+        _danhSachGiaoVien = await DichVuDanhMuc.LayDanhSachGiaoVienAsync();
+        var namHienHanh = _danhSachNamHoc.FirstOrDefault(n => n.IsCurrent) ?? _danhSachNamHoc.FirstOrDefault();
+        if (namHienHanh is not null)
+        {
+            _maNamHocDangChon = namHienHanh.Id;
+            await TaiPhienBanNamHocAsync();
+            await TaiDuLieuBaoCaoAsync();
+        }
+    }
+
+    private async Task KhiDoiNamHocAsync(object _)
+    {
+        await TaiPhienBanNamHocAsync();
+        await TaiDuLieuBaoCaoAsync();
+    }
+
+    private async Task KhiDoiPhienBanAsync(object _)
+    {
+        _phienBanHienTai = _danhSachPhienBan.FirstOrDefault(pb => pb.Id == _maPhienBanDangChon);
+        await TaiDuLieuBaoCaoAsync();
+    }
+
+    private async Task OnTabChangeAsync(int index)
+    {
+        _theDangMo = index + 1;
+        if (_theDangMo == 6)
+        {
+            if (_verCompareB <= 0 || _danhSachPhienBan.All(v => v.Id != _verCompareB)) _verCompareB = _maPhienBanDangChon;
+            if (_verCompareA <= 0 || _verCompareA == _verCompareB || _danhSachPhienBan.All(v => v.Id != _verCompareA))
+                _verCompareA = _danhSachPhienBan.FirstOrDefault(v => v.Id != _verCompareB)?.Id ?? _verCompareB;
+            await TinhToanSoSanhAsync();
+        }
+    }
+
+    private async Task TaiPhienBanNamHocAsync()
+    {
+        var tatCa = await DichVuQuyTrinh.LayDanhSachPhienBanAsync(_maNamHocDangChon);
+        // Không ẩn các bản sửa đổi (ParentVersionId != null) đã công bố
+        _danhSachPhienBan = tatCa
+            .Where(pb => pb.Status != TimetableStatus.Archived)
+            .OrderByDescending(pb => pb.Status == TimetableStatus.Published)
+            .ThenByDescending(pb => pb.Id)
+            .ToList();
+        var defId = await DichVuBaoCao.LayMaPhienBanHienThiAsync(_maNamHocDangChon);
+        _maPhienBanDangChon = defId.HasValue && _danhSachPhienBan.Any(pb => pb.Id == defId.Value)
+            ? defId.Value
+            : (_danhSachPhienBan.FirstOrDefault()?.Id ?? 0);
+        _phienBanHienTai = _danhSachPhienBan.FirstOrDefault(pb => pb.Id == _maPhienBanDangChon);
+    }
+
+    private async Task TaiDuLieuBaoCaoAsync()
+    {
+        int? pb = _maPhienBanDangChon > 0 ? _maPhienBanDangChon : null;
+        _bangThongKeLop = await DichVuBaoCao.LayThongKeTienDoLopAsync(_maNamHocDangChon, pb);
+        _bangThongKeGiaoVien = await DichVuBaoCao.LayThongKeTaiGiaoVienAsync(_maNamHocDangChon, pb);
+        _bangThongKePhong = await DichVuBaoCao.LayThongKeSuDungPhongAsync(_maNamHocDangChon, pb);
+        _bangThongKeHocBu = await DichVuBaoCao.LayThongKeHocBuAsync(_maNamHocDangChon);
+        _bangThongKeDieuChinh = await DichVuBaoCao.LayThongKeDieuChinhAsync(_maNamHocDangChon);
+        if (_theDangMo == 6) await TinhToanSoSanhAsync();
+    }
+
+    private async Task TinhToanSoSanhAsync()
+    {
+        if (_danhSachPhienBan.Count < 2 || _verCompareA <= 0 || _verCompareB <= 0) return;
+        var dataA = await DichVuBaoCao.LayDuLieuThoiKhoaBieuNamAsync(_maNamHocDangChon, maLopHoc: _compareClassId, maPhienBanCuThe: _verCompareA, baoGomLichThi: true);
+        var dataB = await DichVuBaoCao.LayDuLieuThoiKhoaBieuNamAsync(_maNamHocDangChon, maLopHoc: _compareClassId, maPhienBanCuThe: _verCompareB, baoGomLichThi: true);
+        static List<ScheduleSlot> Loc(DuLieuThoiKhoaBieuNam d, int? wk) => d.DanhSachBuoiHoc.Where(s => s.Status != SlotStatus.CancelledByEvent && (!wk.HasValue || s.WeekNumber == wk.Value)).ToList();
+        var slotsA = Loc(dataA, _compareWeek); var slotsB = Loc(dataB, _compareWeek);
+        _tongBuoiCompareA = slotsA.Count; _tongBuoiCompareB = slotsB.Count;
+
+        var start = dataB.NamHoc?.StartDate ?? dataA.NamHoc?.StartDate ?? new DateTime(2026, 8, 3);
+        int totalWeeks = Math.Max(52, dataB.NamHoc?.TotalWeeks ?? 52);
+        var mapA = slotsA.GroupBy(s => s.WeekNumber).ToDictionary(g => g.Key, g => g.Count());
+        var mapB = slotsB.GroupBy(s => s.WeekNumber).ToDictionary(g => g.Key, g => g.Count());
+        _soSanhTheoTuan = Enumerable.Range(1, totalWeeks).Where(w => !_compareWeek.HasValue || w == _compareWeek.Value)
+            .Select(w => new DongSoSanhTuan(w, HienThiNhanTiengViet.DinhDangKhoangNgayTuan(start, w), mapA.GetValueOrDefault(w), mapB.GetValueOrDefault(w), mapB.GetValueOrDefault(w) - mapA.GetValueOrDefault(w)))
+            .Where(x => x.ChenhLech != 0).ToList();
+
+        static string ViTri(ScheduleSlot s) => $"T{s.WeekNumber} · {HienThiNhanTiengViet.LayTenThu(s.DayOfWeek)} · Tiết {s.StartPeriod}-{s.StartPeriod + s.PeriodCount - 1} · P.{s.Room?.Code ?? "?"} · GV:{s.Teacher?.FullName ?? "?"}" + (s.IsExam ? $" · GT2:{s.SecondProctor?.FullName ?? "-"}" : "");
+        // Bao gồm TeacherId, SecondProctorId, PeriodCount trong khóa so sánh Diff
+        static string Khoa(ScheduleSlot s) => $"{s.ClassGroupId}|{s.SubjectId}|{s.TeacherId}|{s.SecondProctorId}|{s.PeriodCount}|{s.IsExam}|{s.WeekNumber}|{s.DayOfWeek}|{s.StartPeriod}|{s.RoomId}";
+
+        var setB = new Dictionary<string, Queue<ScheduleSlot>>();
+        foreach (var sb in slotsB) { var k = Khoa(sb); if (!setB.TryGetValue(k, out var q)) { q = new(); setB[k] = q; } q.Enqueue(sb); }
+        int matched = 0; var remA = new List<ScheduleSlot>();
+        foreach (var sa in slotsA) { var k = Khoa(sa); if (setB.TryGetValue(k, out var q) && q.Count > 0) { q.Dequeue(); matched++; } else remA.Add(sa); }
+        var remB = setB.Values.SelectMany(q => q).OrderBy(s => s.WeekNumber).ThenBy(s => s.DayOfWeek).ToList();
+        _buoiTrungViTri = matched;
+
+        var diffs = new List<DongSoSanhChiTiet>();
+        var gA = remA.GroupBy(s => (s.ClassGroupId, s.SubjectId, s.IsExam)).ToDictionary(g => g.Key, g => new Queue<ScheduleSlot>(g));
+        var gB = remB.GroupBy(s => (s.ClassGroupId, s.SubjectId, s.IsExam)).ToDictionary(g => g.Key, g => new Queue<ScheduleSlot>(g));
+        foreach (var k in gA.Keys.Union(gB.Keys))
+        {
+            gA.TryGetValue(k, out var qa); gB.TryGetValue(k, out var qb);
+            while ((qa?.Count ?? 0) > 0 || (qb?.Count ?? 0) > 0)
+            {
+                var sa = qa is { Count: > 0 } ? qa.Dequeue() : null;
+                var sb = qb is { Count: > 0 } ? qb.Dequeue() : null;
+                var r = sb ?? sa!;
+                diffs.Add(new DongSoSanhChiTiet(r.ClassGroup?.Code ?? "", r.Subject?.Name ?? "", r.IsExam ? "Thi" : "Học", sa is null ? "— (Không có)" : ViTri(sa), sb is null ? "— (Không có)" : ViTri(sb)));
+            }
+        }
+        _buoiThayDoi = diffs;
+    }
+
+    private async Task MoHopThoaiKySoAsync()
+    {
+        if (_phienBanHienTai is null) return;
+        var (_, _, hoTen, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        string signerName = _phienBanHienTai.SignedByName ?? hoTen;
+        string signerTitle = _phienBanHienTai.SignedByTitle ?? "TL. GIÁM ĐỐC / TRƯỞNG PHÒNG QLĐT";
+        string? dataUri = null; byte[]? pngBytes = null; string? err = null;
+
+        void NapMau()
+        {
+            var p = Path.Combine(WebEnv.WebRootPath ?? "", "images", "chu-ky-mau.png");
+            if (File.Exists(p)) { pngBytes = File.ReadAllBytes(p); dataUri = "data:image/png;base64," + Convert.ToBase64String(pngBytes); err = null; }
+            else err = "Không tìm thấy ảnh chữ ký mẫu.";
+        }
+        void OnFileChange(string val)
+        {
+            dataUri = val; pngBytes = null; err = null;
+            if (!string.IsNullOrWhiteSpace(val) && val.Contains(','))
+            {
+                try
+                {
+                    var b = Convert.FromBase64String(val[(val.IndexOf(',') + 1)..]);
+                    if (!DichVuQuyTrinhThoiKhoaBieu.KiemTraDinhDangPngHopLe(b)) err = "Tệp không đúng chuẩn PNG hợp lệ (tối đa 2 MB).";
+                    else pngBytes = b;
+                }
+                catch { err = "Không đọc được tệp ảnh."; }
+            }
+        }
+
+        var action = await Dialogs.OpenAsync($"Ký số · {_phienBanHienTai.Name}",
+            ds => @<RadzenStack Gap="0.75rem">
+                @if (!string.IsNullOrEmpty(err)) { <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">@err</RadzenAlert> }
+                <RadzenRow Gap="0.6rem">
+                    <RadzenColumn Size="12" SizeSM="6"><RadzenFormField Text="Họ tên người ký *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="signerName" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12" SizeSM="6"><RadzenFormField Text="Chức danh *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="signerTitle" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12">
+                        <RadzenFileInput TValue="string" Accept="image/png" MaxFileSize="2097152" Value="@dataUri" ValueChanged="OnFileChange" ChooseText="Chọn ảnh .PNG" Style="width:100%;" />
+                        <RadzenButton Text="Dùng mẫu chữ ký điện tử" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="NapMau" class="rz-mt-2" />
+                    </RadzenColumn>
+                </RadzenRow>
+                @if (!string.IsNullOrEmpty(_phienBanHienTai.DigitalSignaturePath) && string.IsNullOrEmpty(dataUri))
+                {
+                    <RadzenCard Variant="Variant.Outlined" Style="text-align:center; padding:0.75rem;">
+                        <RadzenText TextStyle="TextStyle.Caption" Text="Chữ ký hiện tại (qua proxy bảo mật)" />
+                        <RadzenImage Path="@_phienBanHienTai.DigitalSignaturePath" Style="height:64px; object-fit:contain; margin:0.25rem auto;" />
+                    </RadzenCard>
+                }
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Hủy" ButtonStyle="ButtonStyle.Light" Click='() => ds.Close("")' />
+                    <RadzenButton Text="Lưu chữ ký" Icon="save" ButtonStyle="ButtonStyle.Success" Disabled="@(pngBytes is null)" Click='() => ds.Close("save")' />
+                    @if (_phienBanHienTai.Status == TimetableStatus.PendingApproval)
+                    {
+                        <RadzenButton Text="Ký số & Công bố" Icon="verified" ButtonStyle="ButtonStyle.Primary" Disabled="@(pngBytes is null)" Click='() => ds.Close("publish")' />
+                    }
+                </RadzenStack>
+            </RadzenStack>,
+            new DialogOptions { Width = "560px", CloseDialogOnOverlayClick = true });
+
+        if (action is string act && (act == "save" || act == "publish") && pngBytes is not null)
+        {
+            _dangXuLy = true;
+            try
+            {
+                var (uid, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+                var kq = act == "publish"
+                    ? await DichVuQuyTrinh.PheDuyetVaCongBoAsync(_phienBanHienTai.Id, uid, pngBytes, signerName, signerTitle)
+                    : await DichVuQuyTrinh.CapNhatChuKySoAsync(_phienBanHienTai.Id, uid, pngBytes, signerName, signerTitle);
+                _thaoTacThanhCong = kq.ThanhCong; _thongBaoTrangThai = kq.ThongBao;
+                ThongBaoRadzen.Notify(kq.ThanhCong ? NotificationSeverity.Success : NotificationSeverity.Error, "Ký số", kq.ThongBao);
+                if (kq.ThanhCong) { await TaiPhienBanNamHocAsync(); await TaiDuLieuBaoCaoAsync(); }
+            }
+            finally { _dangXuLy = false; }
+        }
+    }
+
+    private async Task TrinhPheDuyetAsync()
+    {
+        if (_phienBanHienTai is null || _dangXuLy) return; _dangXuLy = true;
+        try { var (uid, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask); var kq = await DichVuQuyTrinh.TrinhPheDuyetAsync(_phienBanHienTai.Id, uid); _thaoTacThanhCong = kq.ThanhCong; _thongBaoTrangThai = kq.ThongBao; ThongBaoRadzen.Notify(kq.ThanhCong ? NotificationSeverity.Success : NotificationSeverity.Error, "Trình duyệt", kq.ThongBao); if (kq.ThanhCong) await TaiPhienBanNamHocAsync(); }
+        finally { _dangXuLy = false; }
+    }
+
+    private async Task DuyetVaCongBoAsync()
+    {
+        if (_phienBanHienTai is null || _dangXuLy) return; _dangXuLy = true;
+        try { var (uid, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask); var kq = await DichVuQuyTrinh.PheDuyetVaCongBoAsync(_phienBanHienTai.Id, uid); _thaoTacThanhCong = kq.ThanhCong; _thongBaoTrangThai = kq.ThongBao; ThongBaoRadzen.Notify(kq.ThanhCong ? NotificationSeverity.Success : NotificationSeverity.Error, "Công bố TKB", kq.ThongBao); if (kq.ThanhCong) { await TaiPhienBanNamHocAsync(); await TaiDuLieuBaoCaoAsync(); } }
+        finally { _dangXuLy = false; }
+    }
+
+    private async Task MoHopThoaiTuChoiAsync()
+    {
+        if (_phienBanHienTai is null) return;
+        string reason = "";
+        var ok = await Dialogs.OpenAsync($"Trả lại · {_phienBanHienTai.Name}",
+            ds => @<RadzenStack Gap="0.75rem">
+                <RadzenFormField Text="Lý do trả lại *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextArea @bind-Value="reason" Rows="3" Style="width:100%;" /></RadzenFormField>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Hủy" ButtonStyle="ButtonStyle.Light" Click="() => ds.Close(false)" />
+                    <RadzenButton Text="Xác nhận trả lại" ButtonStyle="ButtonStyle.Danger" Click="() => ds.Close(true)" />
+                </RadzenStack>
+            </RadzenStack>,
+            new DialogOptions { Width = "440px", CloseDialogOnOverlayClick = true });
+        if (ok is true)
+        {
+            _dangXuLy = true;
+            try { var (uid, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask); var kq = await DichVuQuyTrinh.TuChoiPhienBanAsync(_phienBanHienTai.Id, uid, reason); _thaoTacThanhCong = kq.ThanhCong; _thongBaoTrangThai = kq.ThongBao; if (kq.ThanhCong) await TaiPhienBanNamHocAsync(); }
+            finally { _dangXuLy = false; }
+        }
+    }
+}

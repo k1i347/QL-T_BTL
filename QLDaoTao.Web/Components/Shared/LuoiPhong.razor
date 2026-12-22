@@ -1,0 +1,254 @@
+﻿@if (FormStyle)
+{
+    var mon = DieuChinhLich.Ngay(Term, Week, 2);
+    var sun = mon.AddDays(6);
+    <RadzenCard Variant="Variant.Outlined" class="annual-doc">
+        <RadzenRow AlignItems="AlignItems.Center" class="rz-mb-2">
+            <RadzenColumn Size="12" SizeMD="2">
+                <RadzenBadge BadgeStyle="BadgeStyle.Primary" Text="@($"TUẦN {Week}")" />
+            </RadzenColumn>
+            <RadzenColumn Size="12" SizeMD="7">
+                <RadzenText TextStyle="TextStyle.Subtitle1" TextAlign="TextAlign.Center" class="rz-m-0" Style="font-weight:800; color:var(--rz-primary-dark);">
+                    LỊCH HỘI TRƯỜNG NĂM HỌC @Term.AcademicYear
+                </RadzenText>
+            </RadzenColumn>
+            <RadzenColumn Size="12" SizeMD="3">
+                <RadzenText TextStyle="TextStyle.Caption" TextAlign="TextAlign.End" class="rz-m-0 mono" Style="font-weight:700;">
+                    @mon.ToString("dd/MM/yyyy") - @sun.ToString("dd/MM/yyyy")
+                </RadzenText>
+            </RadzenColumn>
+        </RadzenRow>
+        <RadzenStack class="matrix-scroll">
+            <RadzenTable GridLines="DataGridGridLines.Both" class="room-form-table">
+                <RadzenTableHeader>
+                    <RadzenTableHeaderRow>
+                        <RadzenTableHeaderCell></RadzenTableHeaderCell>
+                        <RadzenTableHeaderCell></RadzenTableHeaderCell>
+                        @foreach (var day in Days) { <RadzenTableHeaderCell colspan="3">@(day == 8 ? "CN" : day.ToString())</RadzenTableHeaderCell> }
+                        <RadzenTableHeaderCell rowspan="2">GHI<br />CHÚ</RadzenTableHeaderCell>
+                    </RadzenTableHeaderRow>
+                    <RadzenTableHeaderRow>
+                        <RadzenTableHeaderCell Style="min-width:48px; white-space:nowrap;">SL</RadzenTableHeaderCell>
+                        <RadzenTableHeaderCell Style="min-width:84px; white-space:nowrap;">HTrường</RadzenTableHeaderCell>
+                        @foreach (var day in Days)
+                        {
+                            <RadzenTableHeaderCell>S</RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell>C</RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell>T</RadzenTableHeaderCell>
+                        }
+                    </RadzenTableHeaderRow>
+                </RadzenTableHeader>
+                <RadzenTableBody>
+                    @foreach (var r in Rooms.OrderBy(r => r.Code))
+                    {
+                        var ghiChu = GhiChuPhong(r);
+                        <RadzenTableRow>
+                            <RadzenTableCell>@r.Capacity</RadzenTableCell>
+                            <RadzenTableCell class="rf-room" title="@r.Name">@r.Code</RadzenTableCell>
+                            @foreach (var d in Days)
+                            {
+                                @foreach (var ca in Shifts)
+                                {
+                                    var items = cells[(r.Id, d, ca)]
+                                        .OrderBy(s => s.StartPeriod)
+                                        .GroupBy(s => (Code: s.ClassGroup?.Code ?? "", Sub: s.Subject?.ShortCode ?? "", s.IsExam))
+                                        .Select(g => g.First())
+                                        .ToList();
+                                    <RadzenTableCell>
+                                        @if (KiemTraKhoaPhong(r.Id, d, ca))
+                                        {
+                                            <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-danger); font-weight:700;">Khóa phòng</RadzenText>
+                                        }
+                                        @foreach (var s in items)
+                                        {
+                                            <RadzenText TextStyle="TextStyle.Caption" class="@($"rz-m-0 {(s.IsExam ? "rf-exam" : "")}")" title="@($"{s.Subject?.Name} · {s.Teacher?.FullName} · tiết {s.StartPeriod}–{s.StartPeriod + s.PeriodCount - 1}")">
+                                                @s.ClassGroup?.Code@(items.Count > 1 ? $" {s.Subject?.ShortCode}" : "")@(s.IsExam ? " Thi" : "")
+                                            </RadzenText>
+                                        }
+                                    </RadzenTableCell>
+                                }
+                            }
+                            <RadzenTableCell>@ghiChu</RadzenTableCell>
+                        </RadzenTableRow>
+                    }
+                </RadzenTableBody>
+            </RadzenTable>
+        </RadzenStack>
+        <RadzenRow class="rz-mt-3" AlignItems="AlignItems.Start">
+            <RadzenColumn Size="12" SizeMD="8">
+                <RadzenStack Gap="0.15rem">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0"><b>* Ghi chú:</b></RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0"><b>1. Yêu cầu thực hiện điều phối hội trường theo đúng lịch hội trường đã ban hành.</b></RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0"><b>2. Các trường hợp thay đổi phải có đề xuất và được Lãnh đạo phòng QLĐT phê duyệt.</b></RadzenText>
+                </RadzenStack>
+            </RadzenColumn>
+            <RadzenColumn Size="12" SizeMD="4">
+                <RadzenStack AlignItems="AlignItems.Center" Gap="0.25rem">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0"><b>@(Version?.SignedByTitle ?? "TRƯỞNG PHÒNG")</b></RadzenText>
+                    @if (!string.IsNullOrWhiteSpace(Version?.DigitalSignaturePath))
+                    {
+                        <RadzenImage Path="@Version.DigitalSignaturePath" AlternateText="Chữ ký" Style="height:50px; object-fit:contain;" />
+                    }
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0"><b>@(Version?.SignedByName ?? "")</b></RadzenText>
+                </RadzenStack>
+            </RadzenColumn>
+        </RadzenRow>
+    </RadzenCard>
+}
+else
+{
+    <RadzenCard Variant="Variant.Outlined">
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem" class="rz-mb-2">
+            <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-m-0" Style="font-weight:700;">
+                Lịch hội trường · Tuần @Week · @DieuChinhLich.Ngay(Term, Week, 2).ToString("dd/MM/yyyy")
+            </RadzenText>
+            @if (Edit)
+            {
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem" Wrap="FlexWrap.Wrap">
+                    <RadzenBadge BadgeStyle="BadgeStyle.Secondary" Text="Đang chọn" />
+                    <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="Phòng cũ" />
+                    <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Chưa xác nhận phòng" />
+                    <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="Bận GV" />
+                    <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="Xung đột phòng" />
+                    <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Đã xử lý" />
+                </RadzenStack>
+            }
+        </RadzenStack>
+        <RadzenStack class="matrix-scroll">
+            <RadzenTable GridLines="DataGridGridLines.Both" class="annual-form-table room-grid">
+                <RadzenTableHeader>
+                    <RadzenTableHeaderRow>
+                        <RadzenTableHeaderCell rowspan="2" Style="min-width:74px; white-space:nowrap;">Sức chứa</RadzenTableHeaderCell>
+                        <RadzenTableHeaderCell rowspan="2" Style="min-width:86px; white-space:nowrap;">Hội trường</RadzenTableHeaderCell>
+                        @foreach (var day in Days) { <RadzenTableHeaderCell colspan="3">@(day == 8 ? "CN" : $"Thứ {day}")</RadzenTableHeaderCell> }
+                        <RadzenTableHeaderCell rowspan="2">Ghi chú</RadzenTableHeaderCell>
+                    </RadzenTableHeaderRow>
+                    <RadzenTableHeaderRow>
+                        @foreach (var day in Days)
+                        {
+                            <RadzenTableHeaderCell>S</RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell>C</RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell>T</RadzenTableHeaderCell>
+                        }
+                    </RadzenTableHeaderRow>
+                </RadzenTableHeader>
+                <RadzenTableBody>
+                    @foreach (var r in Rooms.OrderBy(r => r.Code))
+                    {
+                        <RadzenTableRow>
+                            <RadzenTableCell Style="font-weight:700;">@r.Capacity</RadzenTableCell>
+                            <RadzenTableCell Style="font-weight:700;" title="@r.Name">@r.Code</RadzenTableCell>
+                            @foreach (var d in Days)
+                            {
+                                @foreach (var ca in Shifts)
+                                {
+                                    var items = cells[(r.Id, d, ca)];
+                                    bool free = Selected != null && Selected.DayOfWeek == d && Shift(Selected) == ca && Available.Contains(r.Id);
+                                    bool isSelected = Selected != null && items.Any(x => !x.IsOriginalPosition && x.Id == Selected.Id);
+                                    bool canConfirm = isSelected && Selected != null && NeedsRoomChange.Contains(Selected.Id);
+                                    bool dim = Selected != null ? (!free && !isSelected) : (Match != null && !items.Any(Match));
+                                    bool hasBusyConflict = Edit && items.Any(x => !x.IsOriginalPosition && BusyConflicts.Contains(x.Id));
+                                    <RadzenTableCell class="@((dim ? "dim " : "") + (free ? "target-cell " : "") + (isSelected ? "selected-cell " : "") + (canConfirm ? "can-confirm " : "") + (hasBusyConflict && !dim && !free && !isSelected ? "busy-conflict-cell" : ""))"
+                                        @onclick="() => OnCellClick(r.Id, free, isSelected)">
+                                        @foreach (var s in items)
+                                        {
+                                            bool busyHit = Edit && !s.IsOriginalPosition && BusyConflicts.Contains(s.Id);
+                                            var style = Edit && s.IsOriginalPosition ? "slot-old-room"
+                                                : busyHit ? "slot-busy-conflict"
+                                                : Edit && NeedsRoomChange.Contains(s.Id) ? "slot-new-room"
+                                                : Edit && Problems.Contains(s.Id) ? "slot-problem"
+                                                : Edit && RoomConfirmed.Contains(s.Id) ? "slot-moved"
+                                                : s.IsExam ? "slot-exam" : "";
+                                            var busyNote = busyHit && BusyConflictNotes != null && BusyConflictNotes.TryGetValue(s.Id, out var noteText) ? $" · Cảnh báo: {noteText}" : "";
+                                            <RadzenCard Variant="Variant.Flat"
+                                                        class="@($"slot-chip {style}")"
+                                                        title="@($"{s.Subject?.Name} · {s.Teacher?.FullName} · {r.Name} · tiết {s.StartPeriod}–{s.StartPeriod + s.PeriodCount - 1}{busyNote}")"
+                                                        @onclick="() => OnSlotClickAsync(s)">
+                                                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.Center" Gap="0.15rem">
+                                                    @if (busyHit) { <RadzenIcon Icon="warning" Style="font-size:11px;" aria-label="Trùng lịch bận" /> }
+                                                    <span>@s.ClassGroup?.Code @(s.IsExam ? "Thi" : "")</span>
+                                                </RadzenStack>
+                                                <small>Tiết @s.StartPeriod–@(s.StartPeriod + s.PeriodCount - 1)</small>
+                                            </RadzenCard>
+                                        }
+                                    </RadzenTableCell>
+                                }
+                            }
+                            <RadzenTableCell Style="font-weight:700;">@GhiChuPhong(r)</RadzenTableCell>
+                        </RadzenTableRow>
+                    }
+                </RadzenTableBody>
+            </RadzenTable>
+        </RadzenStack>
+    </RadzenCard>
+}
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<ScheduleSlot> Slots { get; set; } = Array.Empty<ScheduleSlot>();
+    [Parameter, EditorRequired] public IEnumerable<Room> Rooms { get; set; } = Array.Empty<Room>();
+    [Parameter, EditorRequired] public AcademicTerm Term { get; set; } = new();
+    [Parameter] public int Week { get; set; }
+    [Parameter] public bool Edit { get; set; }
+    [Parameter] public bool FormStyle { get; set; }
+    [Parameter] public TimetableVersion? Version { get; set; }
+    [Parameter] public Func<ScheduleSlot, bool>? Match { get; set; }
+    [Parameter] public ScheduleSlot? Selected { get; set; }
+    [Parameter] public HashSet<int> Available { get; set; } = new();
+    [Parameter] public HashSet<int> Problems { get; set; } = new();
+    [Parameter] public HashSet<int> NeedsRoomChange { get; set; } = new();
+    [Parameter] public HashSet<int> RoomConfirmed { get; set; } = new();
+    [Parameter] public HashSet<int> BusyConflicts { get; set; } = new();
+    [Parameter] public Dictionary<int, string>? BusyConflictNotes { get; set; }
+    [Parameter] public IEnumerable<RoomClosure> RoomClosures { get; set; } = Array.Empty<RoomClosure>();
+    [Parameter] public EventCallback<int> PickRoom { get; set; }
+    [Parameter] public EventCallback<ScheduleSlot> SelectSlot { get; set; }
+    [Parameter] public EventCallback<ScheduleSlot> ConfirmRoom { get; set; }
+    [Parameter] public EventCallback CancelSelect { get; set; }
+
+    private DateTime _lastSlotClickUtc;
+
+    private Task OnSlotClickAsync(ScheduleSlot s)
+    {
+        _lastSlotClickUtc = DateTime.UtcNow;
+        if (Edit && Selected == null && !s.IsOriginalPosition)
+            return SelectSlot.InvokeAsync(s);
+        return Task.CompletedTask;
+    }
+
+    private Task OnCellClick(int roomId, bool free, bool isSelected)
+    {
+        if ((DateTime.UtcNow - _lastSlotClickUtc).TotalMilliseconds < 150) return Task.CompletedTask;
+        if (free) return PickRoom.InvokeAsync(roomId);
+        if (isSelected && Selected != null)
+        {
+            if (NeedsRoomChange.Contains(Selected.Id)) return ConfirmRoom.InvokeAsync(Selected);
+            return CancelSelect.InvokeAsync();
+        }
+        return Task.CompletedTask;
+    }
+
+    private static readonly int[] Days = { 2, 3, 4, 5, 6, 7, 8 }, Shifts = { 1, 2, 3 };
+    private ILookup<(int, int, int), ScheduleSlot> cells = Array.Empty<ScheduleSlot>().ToLookup(s => (0, 0, 0));
+    private static int Shift(ScheduleSlot s) => s.SessionBlock <= 2 ? 1 : s.SessionBlock <= 4 ? 2 : 3;
+
+    public static string GhiChuPhong(Room r) => r.RoomType switch
+    {
+        RoomType.PhongMay => "MT",
+        RoomType.ThucHanh => "TH",
+        RoomType.HoiTruong => "HT",
+        _ => ""
+    };
+
+    private bool KiemTraKhoaPhong(int roomId, int day, int ca)
+    {
+        if (Term.StartDate == default || !RoomClosures.Any()) return false;
+        var ngay = DieuChinhLich.Ngay(Term, Week, day).Date;
+        var (pStart, pEnd) = ca switch { 1 => (1, 4), 2 => (5, 8), _ => (9, 12) };
+        return RoomClosures.Any(c => c.RoomId == roomId && ngay >= c.FromDate.Date && ngay <= c.ToDate.Date &&
+            c.FromPeriod <= pEnd && pStart <= c.ToPeriod);
+    }
+
+    protected override void OnParametersSet() =>
+        cells = Slots.Where(s => s.WeekNumber == Week && s.Status != SlotStatus.CancelledByEvent)
+            .ToLookup(s => (s.RoomId, s.DayOfWeek, Shift(s)));
+}

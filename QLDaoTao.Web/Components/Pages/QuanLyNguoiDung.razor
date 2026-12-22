@@ -1,0 +1,168 @@
+@page "/users"
+@attribute [Authorize(Roles = "Admin")]
+@inject DichVuXacThucTaiKhoan DichVuXacThuc
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DialogService Dialogs
+@inject NotificationService ThongBaoRadzen
+
+<PageTitle>Quản lý Người dùng & Phân quyền</PageTitle>
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
+    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Quản lý người dùng & phân quyền" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
+    <RadzenButton Text="Thêm tài khoản" Icon="person_add" ButtonStyle="ButtonStyle.Primary" Click="() => MoHopThoaiTaiKhoanAsync(null)" />
+</RadzenStack>
+
+@if (!string.IsNullOrEmpty(_thongBaoTrangThai))
+{
+    <RadzenAlert AlertStyle="@(_thaoTacThanhCong ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => _thongBaoTrangThai = string.Empty" Shade="Shade.Lighter" class="rz-mb-3">@_thongBaoTrangThai</RadzenAlert>
+}
+
+<RadzenCard Variant="Variant.Outlined">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem" class="rz-mb-3">
+        <RadzenTextBox @bind-Value="_tuKhoaTimKiem" Placeholder="Tìm tài khoản, họ tên, vai trò..." Style="width:320px; max-width:100%;" />
+        <RadzenText TextStyle="TextStyle.Caption" Style="margin:0;">Tổng số: <b>@_danhSachTaiKhoan.Count</b> tài khoản</RadzenText>
+    </RadzenStack>
+
+    <RadzenDataGrid TItem="AppUser"
+                    Data="@DanhSachTaiKhoanDaLoc.ToList()"
+                    AllowPaging="true"
+                    PageSize="12"
+                    AllowSorting="true"
+                    AllowFiltering="true"
+                    FilterMode="FilterMode.Simple"
+                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                    Density="Density.Compact"
+                    EmptyText="Không có tài khoản phù hợp.">
+        <Columns>
+            <RadzenDataGridColumn TItem="AppUser" Property="Username" Title="Tài khoản" Width="130px"><Template Context="tk"><b>@tk.Username</b></Template></RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="AppUser" Property="FullName" Title="Họ và tên" />
+            <RadzenDataGridColumn TItem="AppUser" Property="Email" Title="Email" />
+            <RadzenDataGridColumn TItem="AppUser" Property="Role" Title="Vai trò" Width="150px" Filterable="false">
+                <Template Context="tk"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@tk.Role.ToLabel()" /></Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="AppUser" Title="Liên kết cá nhân" Filterable="false" Sortable="false">
+                <Template Context="tk">
+                    @if (!string.IsNullOrWhiteSpace(tk.Teacher?.FullName))
+                    {
+                        <span>GV: @tk.Teacher!.FullName</span>
+                    }
+                    else if (!string.IsNullOrWhiteSpace(tk.ClassGroup?.Code))
+                    {
+                        <span>Lớp: @tk.ClassGroup!.Code</span>
+                    }
+                    else if (!string.IsNullOrWhiteSpace(tk.Department?.Name))
+                    {
+                        <span>Khoa: @tk.Department!.Name</span>
+                    }
+                    else
+                    {
+                        <span style="color:var(--rz-text-secondary-color);">—</span>
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="AppUser" Property="IsActive" Title="Trạng thái" Width="125px" Filterable="false">
+                <Template Context="tk"><RadzenBadge BadgeStyle="@(tk.IsActive ? BadgeStyle.Success : BadgeStyle.Danger)" Text="@(tk.IsActive ? "Hoạt động" : "Đang khóa")" /></Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="AppUser" Title="Thao tác" Width="150px" Filterable="false" Sortable="false">
+                <Template Context="tk">
+                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                        <RadzenButton Text="Sửa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="() => MoHopThoaiTaiKhoanAsync(tk)" />
+                        <RadzenButton Text="@(tk.IsActive ? "Khóa" : "Mở")" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Warning" Click="() => DoiTrangThaiKhoaAsync(tk.Id)" />
+                    </RadzenStack>
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+</RadzenCard>
+
+@code {
+    private record RoleOpt(UserRole Value, string Label);
+    private readonly List<RoleOpt> RoleOptions = Enum.GetValues<UserRole>().Select(r => new RoleOpt(r, r.ToLabel())).ToList();
+
+    private List<AppUser> _danhSachTaiKhoan = new();
+    private List<Teacher> _danhSachGiaoVien = new();
+    private List<ClassGroup> _danhSachLopHoc = new();
+    private List<Department> _danhSachKhoa = new();
+    private string _tuKhoaTimKiem = string.Empty;
+    private string _thongBaoTrangThai = string.Empty;
+    private bool _thaoTacThanhCong;
+
+    private IEnumerable<AppUser> DanhSachTaiKhoanDaLoc => string.IsNullOrWhiteSpace(_tuKhoaTimKiem)
+        ? _danhSachTaiKhoan
+        : _danhSachTaiKhoan.Where(tk => $"{tk.Username} {tk.FullName} {tk.Role.ToLabel()} {tk.Teacher?.FullName} {tk.ClassGroup?.Code} {tk.Department?.Name}".Contains(_tuKhoaTimKiem.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        _danhSachGiaoVien = await DichVuDanhMuc.LayDanhSachGiaoVienAsync();
+        _danhSachLopHoc = await DichVuDanhMuc.LayDanhSachLopHocAsync();
+        _danhSachKhoa = await DichVuDanhMuc.LayDanhSachKhoaAsync();
+        await TaiDanhSachTaiKhoanAsync();
+    }
+
+    private async Task TaiDanhSachTaiKhoanAsync() => _danhSachTaiKhoan = await DichVuXacThuc.LayTatCaTaiKhoanAsync();
+
+    private async Task MoHopThoaiTaiKhoanAsync(AppUser? src)
+    {
+        var tk = src is null
+            ? new AppUser { IsActive = true, Role = UserRole.GiaoVien }
+            : new AppUser
+            {
+                Id = src.Id, Username = src.Username, FullName = src.FullName, Email = src.Email,
+                Phone = src.Phone, Role = src.Role, IsActive = src.IsActive,
+                TeacherId = src.TeacherId, ClassGroupId = src.ClassGroupId, DepartmentId = src.DepartmentId
+            };
+        string matKhau = "";
+
+        var ok = await Dialogs.OpenAsync(tk.Id == 0 ? "Tạo tài khoản mới" : $"Cập nhật: {tk.Username}",
+            ds => @<RadzenStack Gap="0.75rem">
+                <RadzenRow Gap="0.6rem">
+                    <RadzenColumn Size="12" SizeSM="6"><RadzenFormField Text="Tên đăng nhập *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="tk.Username" Disabled="@(tk.Id != 0)" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12" SizeSM="6"><RadzenFormField Text="@(tk.Id == 0 ? "Mật khẩu *" : "Mật khẩu mới (trống = giữ nguyên)")" Variant="Variant.Outlined" Style="width:100%;"><RadzenPassword @bind-Value="matKhau" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12"><RadzenFormField Text="Họ và tên *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="tk.FullName" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12" SizeSM="6"><RadzenFormField Text="Email" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="tk.Email" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12" SizeSM="6"><RadzenFormField Text="Số điện thoại" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="tk.Phone" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12" SizeSM="6"><RadzenFormField Text="Vai trò *" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="UserRole" Data="@RoleOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="tk.Role" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    @if (tk.Role == UserRole.GiaoVien)
+                    {
+                        <RadzenColumn Size="12" SizeSM="6"><RadzenFormField Text="Gán Giáo viên" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int?" Data="@_danhSachGiaoVien" TextProperty="FullName" ValueProperty="Id" @bind-Value="tk.TeacherId" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" AllowClear="true" Style="width:100%;"><Template Context="g">@(((Teacher)g).Code) - @(((Teacher)g).FullName)</Template></RadzenDropDown></RadzenFormField></RadzenColumn>
+                    }
+                    else if (tk.Role == UserRole.SinhVien)
+                    {
+                        <RadzenColumn Size="12" SizeSM="6"><RadzenFormField Text="Gán Lớp học" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int?" Data="@_danhSachLopHoc" TextProperty="Code" ValueProperty="Id" @bind-Value="tk.ClassGroupId" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" AllowClear="true" Style="width:100%;"><Template Context="l">@(((ClassGroup)l).Code) - @(((ClassGroup)l).Name)</Template></RadzenDropDown></RadzenFormField></RadzenColumn>
+                    }
+                    else if (tk.Role == UserRole.Khoa)
+                    {
+                        <RadzenColumn Size="12" SizeSM="6"><RadzenFormField Text="Gán Khoa / Đơn vị" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int?" Data="@_danhSachKhoa" TextProperty="Name" ValueProperty="Id" @bind-Value="tk.DepartmentId" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" AllowClear="true" Style="width:100%;"><Template Context="k">@(((Department)k).Code) - @(((Department)k).Name)</Template></RadzenDropDown></RadzenFormField></RadzenColumn>
+                    }
+                    <RadzenColumn Size="12">
+                        <RadzenCheckBox TValue="bool" @bind-Value="tk.IsActive" Name="chkActive" />
+                        <RadzenLabel Text=" Tài khoản đang hoạt động" Component="chkActive" class="rz-ml-2" />
+                    </RadzenColumn>
+                </RadzenRow>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Hủy" ButtonStyle="ButtonStyle.Light" Click="() => ds.Close(false)" />
+                    <RadzenButton Text="Lưu thông tin" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="() => ds.Close(true)" />
+                </RadzenStack>
+            </RadzenStack>,
+            new DialogOptions { Width = "640px", CloseDialogOnOverlayClick = true });
+
+        if (ok is not true) return;
+        var ketQua = tk.Id == 0
+            ? await DichVuXacThuc.TaoTaiKhoanMoiAsync(tk, matKhau)
+            : await DichVuXacThuc.CapNhatTaiKhoanAsync(tk, matKhau);
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        ThongBaoRadzen.Notify(ketQua.ThanhCong ? NotificationSeverity.Success : NotificationSeverity.Error,
+            ketQua.ThanhCong ? "Thành công" : "Không hợp lệ", ketQua.ThongBao);
+        if (ketQua.ThanhCong) await TaiDanhSachTaiKhoanAsync();
+    }
+
+    private async Task DoiTrangThaiKhoaAsync(int maNguoiDung)
+    {
+        var ketQua = await DichVuXacThuc.DoiTrangThaiKhoaTaiKhoanAsync(maNguoiDung);
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        ThongBaoRadzen.Notify(ketQua.ThanhCong ? NotificationSeverity.Info : NotificationSeverity.Error, "Trạng thái tài khoản", ketQua.ThongBao);
+        await TaiDanhSachTaiKhoanAsync();
+    }
+}

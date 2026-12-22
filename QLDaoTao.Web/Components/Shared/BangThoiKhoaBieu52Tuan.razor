@@ -1,0 +1,366 @@
+﻿@* Biểu mẫu ma trận Thời khóa biểu 52 tuần chuẩn Học viện ANND (thuần RadzenTable + DialogService) *@
+@inject DialogService Dialog
+
+@if (DuLieu is null || DuLieu.NamHoc is null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" Shade="Shade.Lighter" AllowClose="false">
+        Chưa có dữ liệu thời khóa biểu để hiển thị.
+    </RadzenAlert>
+}
+else
+{
+    var ngayBatDauNamHoc = DuLieu.NamHoc.StartDate;
+    int tongSoTuan = Math.Max(1, DuLieu.NamHoc.TotalWeeks);
+    bool cheDoGiaoVien = DuLieu.GiaoVienDangXem is not null && DuLieu.LopDangXem is null;
+    bool coChuNhat = DuLieu.CauHinhLich.AllowSunday || DuLieu.DanhSachBuoiHoc.Any(s => s.DayOfWeek == 8);
+    int maxThu = coChuNhat ? 8 : 7;
+    int colSpanNghi = (maxThu - 1) * 4;
+    var lichTheoCa = DuLieu.DanhSachBuoiHoc
+        .SelectMany(b => HienThiNhanTiengViet.ChiaTietTheoCa(b, DuLieu.CauHinhLich.MorningPeriods))
+        .ToLookup(x => (x.Buoi.WeekNumber, x.Buoi.DayOfWeek, x.Ca));
+    var danhSachOCa = Enumerable.Range(2, maxThu - 1)
+        .SelectMany(thu => Enumerable.Range(1, 4).Select(ca => (Thu: thu, Ca: ca)))
+        .ToArray();
+
+    <RadzenCard Variant="Variant.Outlined" class="annual-doc">
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-2">
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenImage Path="/images/logo-hvannd.jpg" AlternateText="Logo HVANND" Style="width:44px; height:44px; border-radius:50%; object-fit:cover;" />
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0 rz-text-align-center" Style="font-weight:700; line-height:1.3;">
+                    BỘ CÔNG AN<br />HỌC VIỆN AN NINH NHÂN DÂN
+                </RadzenText>
+            </RadzenStack>
+            <RadzenStack Gap="0" AlignItems="AlignItems.Center" Style="flex:1;">
+                <RadzenText TextStyle="TextStyle.H6" class="rz-m-0" Style="font-weight:800; color:var(--rz-primary-dark); text-transform:uppercase;">
+                    LỊCH GIẢNG DẠY NĂM HỌC @DuLieu.NamHoc.AcademicYear
+                </RadzenText>
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="font-style:italic; color:var(--rz-text-tertiary-color);">
+                    (Thực hiện theo kế hoạch đào tạo chuẩn toàn trường · Phiên bản: @(DuLieu.PhienBanLich?.Name ?? "Chưa công bố"))
+                </RadzenText>
+            </RadzenStack>
+            <RadzenStack Gap="0" AlignItems="AlignItems.Center">
+                @if (cheDoGiaoVien)
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="font-weight:700;">GIÁO VIÊN: @DuLieu.GiaoVienDangXem!.FullName</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">Mã GV: @DuLieu.GiaoVienDangXem?.Code</RadzenText>
+                }
+                else
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="font-weight:700;">LỚP: @(DuLieu.LopDangXem?.Code ?? "TOÀN TRƯỜNG")</RadzenText>
+                }
+            </RadzenStack>
+        </RadzenStack>
+
+        @if (cheDoGiaoVien)
+        {
+            var cacBuoiDayGv = DuLieu.DanhSachBuoiHoc.Where(b => !b.IsExam && b.Status != SlotStatus.CancelledByEvent).ToList();
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.6rem" Wrap="FlexWrap.Wrap" class="rz-mb-2">
+                <RadzenBadge BadgeStyle="BadgeStyle.Info" Shade="Shade.Lighter" Text="@($"Số lớp phụ trách: {cacBuoiDayGv.Select(b => b.ClassGroupId).Distinct().Count()}")" />
+                <RadzenBadge BadgeStyle="BadgeStyle.Primary" Shade="Shade.Lighter" Text="@($"Số ca dạy: {cacBuoiDayGv.Count}")" />
+                <RadzenBadge BadgeStyle="BadgeStyle.Success" Shade="Shade.Lighter" Text="@($"Tổng tiết: {cacBuoiDayGv.Sum(b => b.PeriodCount)}")" />
+            </RadzenStack>
+            <RadzenStack class="matrix-scroll rz-mb-2">
+                <RadzenTable GridLines="DataGridGridLines.Both" class="annual-form-table annual-summary-table">
+                    <RadzenTableHeader>
+                        <RadzenTableHeaderRow>
+                            <RadzenTableHeaderCell Style="min-width:42px; white-space:nowrap;">STT</RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell Style="min-width:56px; white-space:nowrap;">VT</RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell Style="text-align:left; min-width:130px; white-space:nowrap;">Tên môn học</RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell Style="min-width:96px; white-space:nowrap;">Lớp phụ trách</RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell Style="min-width:84px; white-space:nowrap;">Số buổi dạy</RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell Style="min-width:74px; white-space:nowrap;">Tổng tiết</RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell Style="min-width:104px; white-space:nowrap;">Phòng học chính</RadzenTableHeaderCell>
+                        </RadzenTableHeaderRow>
+                    </RadzenTableHeader>
+                    <RadzenTableBody>
+                        @{ int stt = 1; }
+                        @foreach (var pc in DuLieu.DanhSachPhanCong)
+                        {
+                            var buoiKhop = DuLieu.DanhSachBuoiHoc.Where(b => b.TeachingAssignmentId == pc.Id && !b.IsExam && b.Status != SlotStatus.CancelledByEvent).ToList();
+                            var phongChinh = buoiKhop.GroupBy(b => b.Room?.Code).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key ?? "-";
+                            <RadzenTableRow>
+                                <RadzenTableCell>@(stt++)</RadzenTableCell>
+                                <RadzenTableCell Style="font-weight:700;">@pc.Subject?.ShortCode</RadzenTableCell>
+                                <RadzenTableCell Style="text-align:left;">@pc.Subject?.Name</RadzenTableCell>
+                                <RadzenTableCell Style="font-weight:700;">@pc.ClassGroup?.Code</RadzenTableCell>
+                                <RadzenTableCell>@buoiKhop.Count</RadzenTableCell>
+                                <RadzenTableCell>@buoiKhop.Sum(b => b.PeriodCount)/@pc.TotalPeriods</RadzenTableCell>
+                                <RadzenTableCell>@phongChinh</RadzenTableCell>
+                            </RadzenTableRow>
+                        }
+                    </RadzenTableBody>
+                </RadzenTable>
+            </RadzenStack>
+        }
+        else
+        {
+            var dsMon = DuLieu.DanhSachPhanCong.GroupBy(pc => pc.SubjectId).Select(g => g.First()).ToList();
+            int soDong = (int)Math.Ceiling(dsMon.Count / 3.0);
+            if (soDong > 0)
+            {
+                <RadzenStack class="matrix-scroll rz-mb-2">
+                    <RadzenTable GridLines="DataGridGridLines.Both" class="annual-form-table annual-summary-table" Style="min-width:1080px;">
+                        <RadzenTableHeader>
+                            <RadzenTableHeaderRow>
+                                @for (int c = 0; c < 3; c++)
+                                {
+                                    <RadzenTableHeaderCell Style="min-width:38px; white-space:nowrap;">STT</RadzenTableHeaderCell>
+                                    <RadzenTableHeaderCell Style="min-width:52px; white-space:nowrap;">VT</RadzenTableHeaderCell>
+                                    <RadzenTableHeaderCell Style="text-align:left; min-width:120px; white-space:nowrap;">Tên môn học</RadzenTableHeaderCell>
+                                    <RadzenTableHeaderCell Style="min-width:58px; white-space:nowrap;">STC/ST</RadzenTableHeaderCell>
+                                    <RadzenTableHeaderCell Style="min-width:44px; white-space:nowrap;">ĐV</RadzenTableHeaderCell>
+                                }
+                            </RadzenTableHeaderRow>
+                        </RadzenTableHeader>
+                        <RadzenTableBody>
+                            @for (int r = 0; r < soDong; r++)
+                            {
+                                var row = r;
+                                <RadzenTableRow>
+                                    @for (int c = 0; c < 3; c++)
+                                    {
+                                        var col = c;
+                                        int idx = row + col * soDong;
+                                        if (idx < dsMon.Count)
+                                        {
+                                            var pc = dsMon[idx];
+                                            <RadzenTableCell>@(idx + 1)</RadzenTableCell>
+                                            <RadzenTableCell Style="font-weight:700;">@pc.Subject?.ShortCode</RadzenTableCell>
+                                            <RadzenTableCell Style="text-align:left;">@pc.Subject?.Name</RadzenTableCell>
+                                            <RadzenTableCell>@(pc.Subject?.Credits)/@pc.TotalPeriods</RadzenTableCell>
+                                            <RadzenTableCell>@pc.Subject?.Department?.Code</RadzenTableCell>
+                                        }
+                                        else
+                                        {
+                                            <RadzenTableCell></RadzenTableCell><RadzenTableCell></RadzenTableCell><RadzenTableCell></RadzenTableCell><RadzenTableCell></RadzenTableCell><RadzenTableCell></RadzenTableCell>
+                                        }
+                                    }
+                                </RadzenTableRow>
+                            }
+                        </RadzenTableBody>
+                    </RadzenTable>
+                </RadzenStack>
+            }
+        }
+
+        <RadzenStack class="matrix-scroll">
+            <RadzenTable GridLines="DataGridGridLines.Both" class="annual-form-table" Style="min-width:1520px;">
+                <RadzenTableHeader>
+                    <RadzenTableHeaderRow>
+                        <RadzenTableHeaderCell rowspan="2" Style="width:52px; min-width:52px; white-space:nowrap;">Tuần</RadzenTableHeaderCell>
+                        <RadzenTableHeaderCell rowspan="2" Style="width:88px; min-width:88px; white-space:nowrap;">Từ - đến</RadzenTableHeaderCell>
+                        @for (int thu = 2; thu <= maxThu; thu++)
+                        {
+                            var thuHienTai = thu;
+                            <RadzenTableHeaderCell colspan="4">@(thuHienTai == 8 ? "CN" : thuHienTai.ToString())</RadzenTableHeaderCell>
+                        }
+                    </RadzenTableHeaderRow>
+                    <RadzenTableHeaderRow>
+                        @for (int thu = 2; thu <= maxThu; thu++)
+                        {
+                            <RadzenTableHeaderCell>S1</RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell>S2</RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell>C1</RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell>C2</RadzenTableHeaderCell>
+                        }
+                    </RadzenTableHeaderRow>
+                </RadzenTableHeader>
+                <RadzenTableBody>
+                    @for (int soTuan = 1; soTuan <= tongSoTuan; soTuan++)
+                    {
+                        var tuanHienTai = soTuan;
+                        var nghiCaTuan = HienThiNhanTiengViet.TimSuKienNghiCaTuan(DuLieu.DanhSachSuKienNam, ngayBatDauNamHoc, tuanHienTai, coChuNhat);
+                        <RadzenTableRow>
+                            <RadzenTableCell Style="font-weight:700;">@tuanHienTai</RadzenTableCell>
+                            <RadzenTableCell Style="white-space:nowrap;">@HienThiNhanTiengViet.DinhDangKhoangNgayTuan(ngayBatDauNamHoc, tuanHienTai, DuLieu.NamHoc.EndDate)</RadzenTableCell>
+                            @if (nghiCaTuan is not null)
+                            {
+                                <RadzenTableCell colspan="@colSpanNghi" class="@("annual-cell-holiday" + (Targets != null || Match != null ? " dim" : ""))">@nghiCaTuan.Title</RadzenTableCell>
+                            }
+                            else
+                            {
+                                @foreach (var (thu, ca) in danhSachOCa)
+                                {
+                                    var nghiNgay = HienThiNhanTiengViet.TimSuKienNghiTheoNgay(DuLieu.DanhSachSuKienNam, ngayBatDauNamHoc, tuanHienTai, thu);
+                                    if (HienThiNhanTiengViet.TinhNgayTuTuanVaThu(ngayBatDauNamHoc, tuanHienTai, thu) > DuLieu.NamHoc.EndDate.Date)
+                                    {
+                                        <RadzenTableCell class="dim" title="Ngoài kỳ học">—</RadzenTableCell>
+                                    }
+                                    else if (nghiNgay is not null)
+                                    {
+                                        <RadzenTableCell class="@("annual-cell-holiday" + (Targets != null || Match != null ? " dim" : ""))" Style="font-size:10px;">@nghiNgay.Title</RadzenTableCell>
+                                    }
+                                    else
+                                    {
+                                        var key = (tuanHienTai, thu, ca);
+                                        var tietTrongO = lichTheoCa[key];
+                                        var buoiTrongO = tietTrongO.Select(x => x.Buoi);
+                                        var target = Targets?.Contains(key) == true;
+                                        var isSelected = Selected != null && buoiTrongO.Any(x => !x.IsOriginalPosition && x.Id == Selected.Id);
+                                        var dim = Targets != null ? (!target && !isSelected) : (Match != null && !buoiTrongO.Any(Match));
+                                        var hasBusy = Edit && BusyConflicts != null && buoiTrongO.Any(x => !x.IsOriginalPosition && x.Status != SlotStatus.CancelledByEvent && BusyConflicts.Contains(x.Id));
+                                        <RadzenTableCell class="@((dim ? "dim " : "") + (target ? "target-cell " : "") + (isSelected ? "selected-cell " : "") + (hasBusy && !dim && !target && !isSelected ? "busy-conflict-cell" : ""))" @onclick="() => OnCellClickAsync(key)">
+                                            @foreach (var (slot, _, soTiet) in tietTrongO)
+                                            {
+                                                var removed = slot.IsOriginalPosition || slot.Status == SlotStatus.CancelledByEvent;
+                                                var busyHit = Edit && !removed && BusyConflicts?.Contains(slot.Id) == true;
+                                                var style = Edit && removed ? "slot-removed"
+                                                    : busyHit ? "slot-busy-conflict"
+                                                    : Edit && (slot.PositionChanged || slot.IsMakeup) ? "slot-moved"
+                                                    : slot.IsExam ? "slot-exam"
+                                                    : slot.IsMakeup ? "slot-makeup" : "";
+                                                var busyNote = busyHit && BusyConflictNotes != null && BusyConflictNotes.TryGetValue(slot.Id, out var noteText) ? $" · Cảnh báo: {noteText}" : "";
+                                                var subText = cheDoGiaoVien
+                                                    ? $"{slot.ClassGroup?.Code} ({slot.Room?.Code})"
+                                                    : (Edit && slot.Teacher != null ? $"{slot.Room?.Code} · {slot.Teacher.Code}" : (HienThiPhongTrongCheDoLop || slot.IsExam ? slot.Room?.Code : ""));
+                                                <RadzenCard Variant="Variant.Flat"
+                                                            class="@($"slot-chip {style}")"
+                                                            role="button"
+                                                            tabindex="0"
+                                                            title="@($"{slot.Subject?.Name} · {slot.Teacher?.FullName} · {slot.Room?.Code} · tiết {slot.StartPeriod}–{slot.StartPeriod + slot.PeriodCount - 1}{(slot.IsLocked ? " · Đã khóa" : "")}{busyNote}")"
+                                                            @onclick="() => OnSlotClickAsync(slot, removed)">
+                                                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.Center" Gap="0.15rem" Wrap="FlexWrap.Wrap">
+                                                        @if (slot.IsLocked) { <RadzenIcon Icon="lock" Style="font-size:11px;" aria-label="Đã khóa" /> }
+                                                        @if (busyHit) { <RadzenIcon Icon="warning" Style="font-size:11px;" aria-label="Trùng lịch bận" /> }
+                                                        <span>@(slot.IsExam ? "Thi " : "")@slot.Subject?.ShortCode @(soTiet)t</span>
+                                                    </RadzenStack>
+                                                    @if (!string.IsNullOrWhiteSpace(subText))
+                                                    {
+                                                        <small>@subText</small>
+                                                    }
+                                                </RadzenCard>
+                                            }
+                                        </RadzenTableCell>
+                                    }
+                                }
+                            }
+                        </RadzenTableRow>
+                    }
+                </RadzenTableBody>
+            </RadzenTable>
+        </RadzenStack>
+
+        <RadzenRow Gap="1rem" class="rz-mt-3" Style="font-size:12px;">
+            <RadzenColumn Size="12" SizeMD="4">
+                <RadzenStack Gap="0.2rem">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="font-weight:700; font-style:italic;">Ghi chú:</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">- Cán bộ quản lý đào tạo: Phòng QLĐT.</RadzenText>
+                    @if (Edit)
+                    {
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem" Wrap="FlexWrap.Wrap" class="rz-mt-2">
+                            <RadzenBadge BadgeStyle="BadgeStyle.Secondary" Text="Đang chọn" />
+                            <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="Trùng lịch bận GV" />
+                            <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="Lịch gốc đã dời" />
+                            <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Vị trí mới" />
+                            <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Ô có thể chọn" />
+                        </RadzenStack>
+                    }
+                </RadzenStack>
+            </RadzenColumn>
+            <RadzenColumn Size="12" SizeMD="4">
+                @{
+                    int sangLeg = Math.Max(1, DuLieu.CauHinhLich.MorningPeriods);
+                    int chieuLeg = Math.Max(1, DuLieu.CauHinhLich.AfternoonPeriods);
+                    int soDongLeg = Math.Max(sangLeg, chieuLeg);
+                    var (sBd, _, _) = CauHinhKhungGio.LayKhungGioTiet(1, sangLeg);
+                    var (_, sKt, _) = CauHinhKhungGio.LayKhungGioTiet(sangLeg, sangLeg);
+                    var (cBd, _, _) = CauHinhKhungGio.LayKhungGioTiet(sangLeg + 1, sangLeg);
+                    var (_, cKt, _) = CauHinhKhungGio.LayKhungGioTiet(sangLeg + chieuLeg, sangLeg);
+                }
+                <RadzenTable GridLines="DataGridGridLines.Both" class="annual-form-table">
+                    <RadzenTableHeader>
+                        <RadzenTableHeaderRow><RadzenTableHeaderCell colspan="3">Thời gian biểu</RadzenTableHeaderCell></RadzenTableHeaderRow>
+                        <RadzenTableHeaderRow>
+                            <RadzenTableHeaderCell></RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell Style="min-width:148px; white-space:nowrap;">Sáng (@($"{sBd.Hours}h{sBd.Minutes:D2}–{sKt.Hours}h{sKt.Minutes:D2}"))</RadzenTableHeaderCell>
+                            <RadzenTableHeaderCell Style="min-width:148px; white-space:nowrap;">Chiều (@($"{cBd.Hours}h{cBd.Minutes:D2}–{cKt.Hours}h{cKt.Minutes:D2}"))</RadzenTableHeaderCell>
+                        </RadzenTableHeaderRow>
+                    </RadzenTableHeader>
+                    <RadzenTableBody>
+                        @for (int i = 1; i <= soDongLeg; i++)
+                        {
+                            var idxTiet = i;
+                            <RadzenTableRow>
+                                <RadzenTableCell Style="font-weight:700;">Tiết @idxTiet</RadzenTableCell>
+                                <RadzenTableCell>@(idxTiet <= sangLeg ? CauHinhKhungGio.LayKhungGioTiet(idxTiet, sangLeg).Label : "—")</RadzenTableCell>
+                                <RadzenTableCell>@(idxTiet <= chieuLeg ? CauHinhKhungGio.LayKhungGioTiet(sangLeg + idxTiet, sangLeg).Label : "—")</RadzenTableCell>
+                            </RadzenTableRow>
+                        }
+                    </RadzenTableBody>
+                </RadzenTable>
+            </RadzenColumn>
+            <RadzenColumn Size="12" SizeMD="4">
+                <RadzenStack AlignItems="AlignItems.Center" Gap="0.2rem">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="font-style:italic;">Hà Nội, ngày @DateTime.Now.ToString("dd") tháng @DateTime.Now.ToString("MM") năm @DateTime.Now.ToString("yyyy")</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="font-weight:700;">@(DuLieu.PhienBanLich?.SignedByTitle ?? "TL. GIÁM ĐỐC / TRƯỞNG PHÒNG QLĐT")</RadzenText>
+                    @if (!string.IsNullOrWhiteSpace(DuLieu.PhienBanLich?.DigitalSignaturePath))
+                    {
+                        <RadzenImage Path="@DuLieu.PhienBanLich.DigitalSignaturePath" AlternateText="Chữ ký số" Style="height:54px; max-width:210px; object-fit:contain;" />
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="font-weight:700;">@DuLieu.PhienBanLich.SignedByName</RadzenText>
+                        @if (!string.IsNullOrWhiteSpace(DuLieu.PhienBanLich.SignatureHash))
+                        {
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0 mono" Style="font-size:10.5px; color:var(--rz-success);">
+                                Đã ký số điện tử · @DuLieu.PhienBanLich.SignedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") · Mã: @DuLieu.PhienBanLich.SignatureHash[..Math.Min(12, DuLieu.PhienBanLich.SignatureHash.Length)]
+                            </RadzenText>
+                        }
+                    }
+                </RadzenStack>
+            </RadzenColumn>
+        </RadzenRow>
+    </RadzenCard>
+}
+
+@code {
+    [Parameter] public bool CanSelect { get; set; }
+    [Parameter] public bool Edit { get; set; }
+    [Parameter] public Func<ScheduleSlot, bool>? Match { get; set; }
+    [Parameter] public HashSet<(int, int, int)>? Targets { get; set; }
+    [Parameter] public ScheduleSlot? Selected { get; set; }
+    [Parameter] public HashSet<int>? BusyConflicts { get; set; }
+    [Parameter] public Dictionary<int, string>? BusyConflictNotes { get; set; }
+    [Parameter] public EventCallback<(int, int, int)> ChonO { get; set; }
+    [Parameter] public DuLieuThoiKhoaBieuNam? DuLieu { get; set; }
+    [Parameter] public bool HienThiPhongTrongCheDoLop { get; set; } = true;
+    [Parameter] public EventCallback<ScheduleSlot> KhiChonBuoiHoc { get; set; }
+
+    private DateTime _lastSlotClickUtc;
+
+    private Task OnCellClickAsync((int, int, int) key)
+    {
+        if ((DateTime.UtcNow - _lastSlotClickUtc).TotalMilliseconds < 150) return Task.CompletedTask;
+        return ChonO.InvokeAsync(key);
+    }
+
+    private async Task OnSlotClickAsync(ScheduleSlot slot, bool removed)
+    {
+        _lastSlotClickUtc = DateTime.UtcNow;
+        if (Edit)
+        {
+            if (CanSelect && !removed && Targets == null && KhiChonBuoiHoc.HasDelegate)
+                await KhiChonBuoiHoc.InvokeAsync(slot);
+            return;
+        }
+        if (KhiChonBuoiHoc.HasDelegate)
+        {
+            await KhiChonBuoiHoc.InvokeAsync(slot);
+            return;
+        }
+        var start = DuLieu?.NamHoc?.StartDate ?? DateTime.Today;
+        var ngay = HienThiNhanTiengViet.TinhNgayTuTuanVaThu(start, slot.WeekNumber, slot.DayOfWeek);
+        await Dialog.OpenAsync($"Chi tiết {(slot.IsExam ? "ca thi" : "buổi học")}", ds =>
+            @<RadzenStack Gap="0.5rem">
+                <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-m-0" Style="font-weight:700;">@slot.Subject?.Name (@slot.Subject?.ShortCode)</RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0"><b>Lớp:</b> @slot.ClassGroup?.Code</RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0"><b>Giảng viên / CBCT 1:</b> @slot.Teacher?.FullName</RadzenText>
+                @if (slot.SecondProctor is not null) { <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0"><b>Giám thị 2:</b> @slot.SecondProctor.FullName</RadzenText> }
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0"><b>Phòng:</b> @slot.Room?.Code (@slot.Room?.Name)</RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0"><b>Thời gian:</b> Tuần @slot.WeekNumber · @HienThiNhanTiengViet.LayTenThu(slot.DayOfWeek) (@ngay.ToString("dd/MM/yyyy")) · Tiết @slot.StartPeriod–@(slot.StartPeriod + slot.PeriodCount - 1)</RadzenText>
+                <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0"><b>Trạng thái lịch:</b> @slot.Status.ToLabel() · <b>Thực hiện:</b> @slot.ExecutionStatus.ToLabel()</RadzenText>
+                @if (!string.IsNullOrWhiteSpace(slot.Notes)) { <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0"><b>Ghi chú:</b> @slot.Notes</RadzenText> }
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" class="rz-mt-2">
+                    <RadzenButton Text="Đóng" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@(() => ds.Close())" />
+                </RadzenStack>
+            </RadzenStack>,
+            new DialogOptions { Width = "440px" });
+    }
+}

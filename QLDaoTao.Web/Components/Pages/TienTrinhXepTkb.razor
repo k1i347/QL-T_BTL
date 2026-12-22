@@ -1,0 +1,386 @@
+@page "/workflow"
+@attribute [Authorize(Roles = "Admin,LanhDao,Khoa")]
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuTienTrinhVaKhaThi DichVuTienTrinh
+@inject DichVuQuyTrinhThoiKhoaBieu DichVuQuyTrinh
+@inject DialogService Dialogs
+@inject NotificationService Notify
+@inject NavigationManager Nav
+
+<PageTitle>Tiến trình Xếp TKB (7 bước)</PageTitle>
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
+    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Tiến trình Xếp Thời khóa biểu 7 bước (QLXL)" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+        <RadzenDropDown TValue="int" Data="@_terms" ValueProperty="Id" TextProperty="AcademicYear" @bind-Value="_termId" Change="@(_ => TaiDuLieuAsync())" Style="width:200px;">
+            <Template Context="nh">@nh.AcademicYear - @nh.Name</Template>
+        </RadzenDropDown>
+        @if (_isAdmin)
+        {
+            <RadzenButton Text="Khởi tạo đợt TKB mới" Icon="add" ButtonStyle="ButtonStyle.Primary" Click="TaoMoiForm" />
+        }
+    </RadzenStack>
+</RadzenStack>
+
+@if (!string.IsNullOrEmpty(_msg))
+{
+    <RadzenAlert AlertStyle="@(_ok ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => _msg = string.Empty" Shade="Shade.Lighter" class="rz-mb-3">@_msg</RadzenAlert>
+}
+
+<ThanhQuyTrinhLich BuocHienTai="@(_selectedPlan is not null ? (int)_selectedPlan.CurrentStep : 1)" />
+
+<RadzenCard Variant="Variant.Outlined" class="rz-mb-3">
+    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" class="rz-mb-2">
+        <RadzenText TextStyle="TextStyle.H6" Text="Danh sách Đợt xếp Thời khóa biểu" Style="margin:0;" />
+        <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{_plans.Count} đợt")" />
+    </RadzenStack>
+    <RadzenDataGrid TItem="TimetablePlan" Data="@_plans" Density="Density.Compact" EmptyText="Chưa có đợt xếp TKB nào trong năm học này.">
+        <Columns>
+            <RadzenDataGridColumn TItem="TimetablePlan" Property="Name" Title="Tên đợt" MinWidth="220px">
+                <Template Context="p">
+                    <b>@p.Name</b>
+                    @if (!string.IsNullOrWhiteSpace(p.Coordinators))
+                    {
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-text-secondary-color);">Cán bộ: @p.Coordinators</RadzenText>
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TimetablePlan" Title="Bước hiện tại" Width="210px">
+                <Template Context="p"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@p.CurrentStep.ToLabel()" Style="white-space:normal;" /></Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TimetablePlan" Title="Mốc HK1 / HK2" Width="200px">
+                <Template Context="p">
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">HK1: @(p.Semester1Start?.ToString("dd/MM/yyyy") ?? "-") – @(p.Semester1End?.ToString("dd/MM/yyyy") ?? "-")</RadzenText>
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">HK2: @(p.Semester2Start?.ToString("dd/MM/yyyy") ?? "-") – @(p.Semester2End?.ToString("dd/MM/yyyy") ?? "-")</RadzenText>
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TimetablePlan" Title="Khóa phân GV" Width="185px">
+                <Template Context="p">
+                    <RadzenBadge BadgeStyle="@(p.IsTeacherAssignmentLocked ? BadgeStyle.Success : BadgeStyle.Warning)" Text="@(p.IsTeacherAssignmentLocked ? "Đã khóa GV" : "Đang mở Khoa phân")" Style="white-space:normal;" />
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TimetablePlan" Title="Phiên bản TKB" Width="170px">
+                <Template Context="p">
+                    @if (p.TimetableVersion is not null && _isAdmin)
+                    {
+                        <RadzenLink Path="/scheduler" Text="@p.TimetableVersion.Name" Style="font-size:0.82rem;" />
+                    }
+                    else if (p.TimetableVersion is not null)
+                    {
+                        <span>@p.TimetableVersion.Name</span>
+                    }
+                    else
+                    {
+                        <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="Chưa gắn" />
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TimetablePlan" Title="Thao tác" Width="215px" Sortable="false">
+                <Template Context="p">
+                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.3rem">
+                        <RadzenButton Text="Chi tiết & KT" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="() => ChonDotAsync(p)" />
+                        @if (_isAdmin)
+                        {
+                            <RadzenButton Text="Xóa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="() => XoaDotAsync(p)" />
+                        }
+                    </RadzenStack>
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+</RadzenCard>
+
+@if (_selectedPlan is not null)
+{
+    <RadzenRow Gap="1rem">
+        <RadzenColumn Size="12" SizeLG="6">
+            <RadzenCard Variant="Variant.Outlined" Style="height:100%;">
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" class="rz-mb-3">
+                    <RadzenText TextStyle="TextStyle.H6" Text="@($"Kiểm tra đầu vào — {_selectedPlan.Name}")" Style="margin:0;" />
+                    <RadzenButton Text="Rà soát lại" Icon="refresh" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Style="white-space:nowrap; flex-shrink:0;" Click="KiemTraDauVaoAsync" />
+                </RadzenStack>
+
+                @if (_inputCheck is not null)
+                {
+                    <RadzenRow Gap="0.5rem" class="rz-mb-3">
+                        <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{_inputCheck.SoLopThamGia} lớp tham gia")" Style="width:100%;" /></RadzenColumn>
+                        <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{_inputCheck.SoLopCoCtk} lớp có CTK")" Style="width:100%;" /></RadzenColumn>
+                        <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{_inputCheck.SoPhanCongNam} phân năm")" Style="width:100%;" /></RadzenColumn>
+                        <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="BadgeStyle.Light" Text="@($"{_inputCheck.SoSuKienNghiChung} nghỉ chung")" Style="width:100%;" /></RadzenColumn>
+                        <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="BadgeStyle.Light" Text="@($"{_inputCheck.SoSuKienNghiRieng} nghỉ riêng")" Style="width:100%;" /></RadzenColumn>
+                        <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="@(_inputCheck.SoPhanCongChuaGv > 0 ? BadgeStyle.Danger : BadgeStyle.Success)" Text="@($"{_inputCheck.SoPhanCongChuaGv} chưa có GV")" Style="width:100%;" /></RadzenColumn>
+                    </RadzenRow>
+
+                    @if (_inputCheck.SanSang)
+                    {
+                        <RadzenAlert AlertStyle="AlertStyle.Success" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-3">Đầu vào đã đầy đủ, sẵn sàng sang các bước tiếp theo.</RadzenAlert>
+                    }
+                    else
+                    {
+                        <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-3">
+                            <b>Cảnh báo thiếu thông tin:</b>
+                            <RadzenStack Gap="0.35rem" class="rz-mt-2">
+                                @foreach (var w in _inputCheck.CanhBao)
+                                {
+                                    var action = TimNutKhacPhuc(w);
+                                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+                                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">• @w</RadzenText>
+                                        @if (action is not null)
+                                        {
+                                            <RadzenButton Text="@action.Value.Label"
+                                                          Icon="@action.Value.Icon"
+                                                          Size="ButtonSize.ExtraSmall"
+                                                          ButtonStyle="ButtonStyle.Danger"
+                                                          Variant="Variant.Outlined"
+                                                          Click="@(() => Nav.NavigateTo(action.Value.Href))" />
+                                        }
+                                    </RadzenStack>
+                                }
+                            </RadzenStack>
+                        </RadzenAlert>
+                    }
+                }
+
+                @if (_isAdmin)
+                {
+                    <RadzenStack Gap="0.75rem" class="rz-mt-2">
+                        <RadzenRow Gap="0.6rem">
+                            <RadzenColumn Size="12" SizeSM="6">
+                                <RadzenFormField Text="Chuyển sang bước" Variant="Variant.Outlined" Style="width:100%;">
+                                    <RadzenDropDown TValue="int" Data="@StepOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="_targetStep" Style="width:100%;" />
+                                </RadzenFormField>
+                            </RadzenColumn>
+                            <RadzenColumn Size="12" SizeSM="6">
+                                <RadzenFormField Text="Lý do mở lại bước" Variant="Variant.Outlined" Style="width:100%;">
+                                    <RadzenTextBox @bind-Value="_stepReason" Placeholder="Nếu quay lại bước trước" Style="width:100%;" />
+                                </RadzenFormField>
+                            </RadzenColumn>
+                        </RadzenRow>
+
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+                            <RadzenText TextStyle="TextStyle.Body2" Style="margin:0;">Phiên bản TKB gắn đợt:</RadzenText>
+                            @if (_selectedPlan.TimetableVersionId.HasValue)
+                            {
+                                var ver = _versions.FirstOrDefault(v => v.Id == _selectedPlan.TimetableVersionId.Value);
+                                <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@(ver is not null ? $"#{ver.Id} {ver.Name} ({ver.Status.ToLabel()})" : $"#{_selectedPlan.TimetableVersionId}")" />
+                            }
+                            else
+                            {
+                                <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="Chưa gắn phiên bản" />
+                            }
+                            <RadzenButton Text="Mở Bước 5" Icon="arrow_forward" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click='() => Nav.NavigateTo("/scheduler")' />
+                        </RadzenStack>
+
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+                            <RadzenButton Text="Cập nhật bước" Icon="update" ButtonStyle="ButtonStyle.Primary" Click="ChuyenBuocAsync" />
+                            <RadzenButton Text="@(_selectedPlan.IsTeacherAssignmentLocked ? "Mở khóa phân GV" : "Khóa phân GV")" Icon="@(_selectedPlan.IsTeacherAssignmentLocked ? "lock_open" : "lock")" ButtonStyle="@(_selectedPlan.IsTeacherAssignmentLocked ? ButtonStyle.Light : ButtonStyle.Success)" Click="ToggleKhoaGvAsync" />
+                        </RadzenStack>
+                    </RadzenStack>
+                }
+            </RadzenCard>
+        </RadzenColumn>
+
+        <RadzenColumn Size="12" SizeLG="6">
+            <RadzenCard Variant="Variant.Outlined" Style="height:100%;">
+                <RadzenText TextStyle="TextStyle.H6" Text="@(_selectedPlan.Id == 0 ? "Khởi tạo Đợt xếp TKB mới" : "Thông số Đợt xếp TKB (Mốc HK1 / Thi HK1 / HK2 / Thi HK2)")" class="rz-mb-3" Style="margin-top:0;" />
+                <RadzenStack Gap="0.75rem">
+                    <RadzenRow Gap="0.6rem">
+                        <RadzenColumn Size="12" SizeMD="7">
+                            <RadzenFormField Text="Tên đợt xếp TKB" Variant="Variant.Outlined" Style="width:100%;">
+                                <RadzenTextBox @bind-Value="_selectedPlan.Name" Disabled="@(!_isAdmin)" Style="width:100%;" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn Size="12" SizeMD="5">
+                            <RadzenFormField Text="Cán bộ phụ trách" Variant="Variant.Outlined" Style="width:100%;">
+                                <RadzenTextBox @bind-Value="_selectedPlan.Coordinators" Disabled="@(!_isAdmin)" Style="width:100%;" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+
+                        <RadzenColumn Size="6"><RadzenFormField Text="HK1 Từ ngày" Variant="Variant.Outlined" Style="width:100%;"><RadzenDatePicker TValue="DateTime?" @bind-Value="_selectedPlan.Semester1Start" DateFormat="dd/MM/yyyy" Disabled="@(!_isAdmin)" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                        <RadzenColumn Size="6"><RadzenFormField Text="HK1 Đến ngày" Variant="Variant.Outlined" Style="width:100%;"><RadzenDatePicker TValue="DateTime?" @bind-Value="_selectedPlan.Semester1End" DateFormat="dd/MM/yyyy" Disabled="@(!_isAdmin)" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+
+                        <RadzenColumn Size="6"><RadzenFormField Text="Thi HK1 Từ ngày" Variant="Variant.Outlined" Style="width:100%;"><RadzenDatePicker TValue="DateTime?" @bind-Value="_selectedPlan.Exam1Start" DateFormat="dd/MM/yyyy" Disabled="@(!_isAdmin)" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                        <RadzenColumn Size="6"><RadzenFormField Text="Thi HK1 Đến ngày" Variant="Variant.Outlined" Style="width:100%;"><RadzenDatePicker TValue="DateTime?" @bind-Value="_selectedPlan.Exam1End" DateFormat="dd/MM/yyyy" Disabled="@(!_isAdmin)" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+
+                        <RadzenColumn Size="6"><RadzenFormField Text="HK2 Từ ngày" Variant="Variant.Outlined" Style="width:100%;"><RadzenDatePicker TValue="DateTime?" @bind-Value="_selectedPlan.Semester2Start" DateFormat="dd/MM/yyyy" Disabled="@(!_isAdmin)" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                        <RadzenColumn Size="6"><RadzenFormField Text="HK2 Đến ngày" Variant="Variant.Outlined" Style="width:100%;"><RadzenDatePicker TValue="DateTime?" @bind-Value="_selectedPlan.Semester2End" DateFormat="dd/MM/yyyy" Disabled="@(!_isAdmin)" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+
+                        <RadzenColumn Size="6"><RadzenFormField Text="Thi HK2 Từ ngày" Variant="Variant.Outlined" Style="width:100%;"><RadzenDatePicker TValue="DateTime?" @bind-Value="_selectedPlan.Exam2Start" DateFormat="dd/MM/yyyy" Disabled="@(!_isAdmin)" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                        <RadzenColumn Size="6"><RadzenFormField Text="Thi HK2 Đến ngày" Variant="Variant.Outlined" Style="width:100%;"><RadzenDatePicker TValue="DateTime?" @bind-Value="_selectedPlan.Exam2End" DateFormat="dd/MM/yyyy" Disabled="@(!_isAdmin)" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+
+                        <RadzenColumn Size="12">
+                            <RadzenFormField Text="Lớp học tham gia đợt" Variant="Variant.Outlined" Style="width:100%;">
+                                <RadzenDropDown TValue="IEnumerable<int>" Data="@_classes" TextProperty="Code" ValueProperty="Id" @bind-Value="_selectedClassIdsEnum" Multiple="true" AllowClear="true" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Disabled="@(!_isAdmin)" Chips="true" SelectedItemsText="lớp đã chọn" Style="width:100%;" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn Size="12">
+                            <RadzenFormField Text="Ghi chú" Variant="Variant.Outlined" Style="width:100%;">
+                                <RadzenTextBox @bind-Value="_selectedPlan.Notes" Disabled="@(!_isAdmin)" Style="width:100%;" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                    </RadzenRow>
+                    @if (_isAdmin)
+                    {
+                        <RadzenButton Text="Lưu thông số đợt TKB" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="LuuDotAsync" Style="align-self:flex-start;" />
+                    }
+                </RadzenStack>
+            </RadzenCard>
+        </RadzenColumn>
+    </RadzenRow>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthTask { get; set; }
+    private record StepOpt(int Value, string Label);
+
+    private bool _isAdmin;
+    private int _termId;
+    private List<AcademicTerm> _terms = new();
+    private List<ClassGroup> _classes = new();
+    private List<TimetableVersion> _versions = new();
+    private List<TimetablePlan> _plans = new();
+    private TimetablePlan? _selectedPlan;
+    private IEnumerable<int> _selectedClassIdsEnum = Enumerable.Empty<int>();
+    private KetQuaKiemTraDauVaoDot? _inputCheck;
+    private int _targetStep = 1;
+    private string _stepReason = "";
+    private string _msg = "";
+    private bool _ok;
+
+    private List<StepOpt> StepOptions => Enum.GetValues<WorkflowStep>()
+        .Where(st => _selectedPlan is null || (int)st <= (int)_selectedPlan.CurrentStep + 1)
+        .Select(st => new StepOpt((int)st, st.ToLabel()))
+        .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (_, role, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(AuthTask);
+        _isAdmin = role == UserRole.Admin;
+        _terms = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        _classes = await DichVuDanhMuc.LayDanhSachLopHocAsync();
+        var cur = _terms.FirstOrDefault(t => t.IsCurrent) ?? _terms.FirstOrDefault();
+        if (cur is not null)
+        {
+            _termId = cur.Id;
+            await TaiDuLieuAsync();
+        }
+    }
+
+    private async Task TaiDuLieuAsync()
+    {
+        _plans = await DichVuTienTrinh.LayDanhSachDotAsync(_termId);
+        _versions = await DichVuQuyTrinh.LayDanhSachPhienBanAsync(_termId);
+        if (_plans.Count > 0)
+            await ChonDotAsync(_plans[0]);
+        else
+            TaoMoiForm();
+    }
+
+    private void TaoMoiForm()
+    {
+        var term = _terms.FirstOrDefault(t => t.Id == _termId);
+        _selectedClassIdsEnum = _classes.Where(c => c.ClassType == ClassType.Thuong).Select(c => c.Id).ToList();
+        _selectedPlan = new TimetablePlan
+        {
+            AcademicTermId = _termId,
+            Name = $"Đợt xếp TKB {term?.AcademicYear ?? ""}",
+            CurrentStep = WorkflowStep.KhoiTao,
+            Semester1Start = term?.StartDate,
+            Semester1End = term?.StartDate.AddDays(19 * 7 - 1),
+            Exam1Start = term?.StartDate.AddDays(19 * 7),
+            Exam1End = term?.StartDate.AddDays(21 * 7 - 1),
+            Semester2Start = term?.StartDate.AddDays(25 * 7),
+            Semester2End = term?.StartDate.AddDays(47 * 7 - 1),
+            Exam2Start = term?.StartDate.AddDays(47 * 7),
+            Exam2End = term?.StartDate.AddDays(49 * 7 - 1),
+            Coordinators = "Phòng Quản lý đào tạo"
+        };
+        _targetStep = 1;
+        _inputCheck = null;
+    }
+
+    private async Task ChonDotAsync(TimetablePlan p)
+    {
+        _selectedPlan = new TimetablePlan
+        {
+            Id = p.Id, AcademicTermId = p.AcademicTermId, Name = p.Name, CurrentStep = p.CurrentStep,
+            Semester1Start = p.Semester1Start, Semester1End = p.Semester1End,
+            Exam1Start = p.Exam1Start, Exam1End = p.Exam1End,
+            Semester2Start = p.Semester2Start, Semester2End = p.Semester2End,
+            Exam2Start = p.Exam2Start, Exam2End = p.Exam2End,
+            Coordinators = p.Coordinators, ClassIdsJson = p.ClassIdsJson,
+            IsTeacherAssignmentLocked = p.IsTeacherAssignmentLocked,
+            TimetableVersionId = p.TimetableVersionId, Notes = p.Notes
+        };
+        _targetStep = (int)p.CurrentStep;
+        try { _selectedClassIdsEnum = System.Text.Json.JsonSerializer.Deserialize<List<int>>(p.ClassIdsJson) ?? new(); }
+        catch { _selectedClassIdsEnum = new List<int>(); }
+        await KiemTraDauVaoAsync();
+    }
+
+    private async Task KiemTraDauVaoAsync()
+    {
+        if (_selectedPlan is null || _selectedPlan.Id == 0) return;
+        _inputCheck = await DichVuTienTrinh.KiemTraDauVaoDotAsync(_selectedPlan.Id);
+    }
+
+    private async Task LuuDotAsync()
+    {
+        if (_selectedPlan is null) return;
+        _selectedPlan.AcademicTermId = _termId;
+        _selectedPlan.ClassIdsJson = System.Text.Json.JsonSerializer.Serialize(_selectedClassIdsEnum.ToList());
+        var res = await DichVuTienTrinh.LuuDotAsync(_selectedPlan);
+        _ok = res.ThanhCong;
+        _msg = res.ThongBao;
+        Notify.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error, "Đợt xếp TKB", _msg);
+        if (_ok) await TaiDuLieuAsync();
+    }
+
+    private async Task XoaDotAsync(TimetablePlan p)
+    {
+        var ok = await Dialogs.Confirm($"Xóa đợt xếp TKB '{p.Name}'?", "Xác nhận xóa", new ConfirmOptions { OkButtonText = "Xóa", CancelButtonText = "Hủy" });
+        if (ok != true) return;
+        var res = await DichVuTienTrinh.XoaDotAsync(p.Id);
+        _ok = res.ThanhCong;
+        _msg = res.ThongBao;
+        Notify.Notify(_ok ? NotificationSeverity.Info : NotificationSeverity.Error, "Xóa đợt", _msg);
+        if (_ok) await TaiDuLieuAsync();
+    }
+
+    private async Task ChuyenBuocAsync()
+    {
+        if (_selectedPlan is null || _selectedPlan.Id == 0) return;
+        var res = await DichVuTienTrinh.ChuyenBuocAsync(_selectedPlan.Id, (WorkflowStep)_targetStep, _selectedPlan.TimetableVersionId, _stepReason);
+        _ok = res.ThanhCong;
+        _msg = res.ThongBao;
+        Notify.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error, "Chuyển bước", _msg);
+        if (_ok) await TaiDuLieuAsync();
+    }
+
+    private async Task ToggleKhoaGvAsync()
+    {
+        if (_selectedPlan is null || _selectedPlan.Id == 0) return;
+        var res = await DichVuTienTrinh.KhoaMoPhanGiaoVienAsync(_selectedPlan.Id, !_selectedPlan.IsTeacherAssignmentLocked, _stepReason);
+        _ok = res.ThanhCong;
+        _msg = res.ThongBao;
+        Notify.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error, "Khóa phân công GV", _msg);
+        if (_ok) await TaiDuLieuAsync();
+    }
+
+    private (string Label, string Href, string Icon)? TimNutKhacPhuc(string canhBao)
+    {
+        if (canhBao.Contains("CTK chưa chốt", StringComparison.OrdinalIgnoreCase))
+            return _isAdmin ? ("Đi chốt CTK", $"/training?tab=programs&termId={_termId}&focusUnlocked=true", "open_in_new") : null;
+        if (canhBao.Contains("chưa có Chương trình đào tạo", StringComparison.OrdinalIgnoreCase))
+            return _isAdmin ? ("Thiết lập CTK", $"/training?tab=programs&termId={_termId}", "open_in_new") : null;
+        if (canhBao.Contains("Phân năm", StringComparison.OrdinalIgnoreCase))
+            return _isAdmin ? ("Kéo phân năm (Bước 2)", "/year-plan", "open_in_new") : null;
+        if (canhBao.Contains("chưa phân công giáo viên", StringComparison.OrdinalIgnoreCase))
+            return ("Phân công GV (Bước 3)", "/department-assign", "open_in_new");
+        if (canhBao.Contains("vượt sức chứa phòng", StringComparison.OrdinalIgnoreCase))
+            return _isAdmin ? ("Kiểm tra phòng & lớp", "/catalog", "open_in_new") : null;
+        if (canhBao.Contains("Chưa có lớp học nào", StringComparison.OrdinalIgnoreCase))
+            return _isAdmin && _classes.Count == 0 ? ("Quản lý lớp học", "/catalog", "open_in_new") : null;
+        return null;
+    }
+}

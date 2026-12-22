@@ -1,0 +1,29 @@
+﻿@inject CookieThemeService CookieThemeService
+<CascadingAuthenticationState>
+    <Router AppAssembly="typeof(Program).Assembly">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+                <NotAuthorized>
+                    @if (context.User.Identity?.IsAuthenticated != true)
+                    {
+                        <ChuyenHuongDangNhap />
+                    }
+                    else
+                    {
+                        <RadzenStack AlignItems="AlignItems.Center" JustifyContent="JustifyContent.Center" class="rz-p-8">
+                            <RadzenCard Variant="Variant.Outlined" Style="max-width:520px; width:100%;">
+                                <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Shade="Shade.Lighter" AllowClose="false" Title="Không có quyền truy cập">
+                                    Tài khoản của bạn không có quyền thực hiện chức năng này.
+                                </RadzenAlert>
+                                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" class="rz-mt-3">
+                                    <RadzenLink Path="/" Text="Quay về Trang chủ" Icon="home" />
+                                </RadzenStack>
+                            </RadzenCard>
+                        </RadzenStack>
+                    }
+                </NotAuthorized>
+            </AuthorizeRouteView>
+            <FocusOnNavigate RouteData="routeData" Selector="h1" />
+        </Found>
+    </Router>
+</CascadingAuthenticationState>

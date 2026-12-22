@@ -1,0 +1,55 @@
+@inject NavigationManager Nav
+@inject AuthenticationStateProvider AuthStateProvider
+
+<RadzenCard Variant="Variant.Outlined" class="rz-mb-3 rz-p-2">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.35rem" Wrap="FlexWrap.Wrap">
+        @foreach (var buoc in CacBuoc)
+        {
+            var laHienTai = BuocHienTai == buoc.So;
+            var daQua = BuocHienTai > buoc.So;
+            var coQuyen = CoQuyenTruyCap(buoc.Roles);
+            var style = laHienTai ? ButtonStyle.Primary : (daQua ? ButtonStyle.Success : ButtonStyle.Base);
+            var variant = laHienTai ? Variant.Filled : (daQua ? Variant.Flat : Variant.Outlined);
+            var label = buoc.So == 7 && SoPhongCanDoi > 0 ? $"{buoc.So}. {buoc.Ten} ({SoPhongCanDoi})" : $"{buoc.So}. {buoc.Ten}";
+            <RadzenButton Text="@label"
+                          Icon="@(daQua ? "check_circle" : (coQuyen ? buoc.Icon : "lock"))"
+                          ButtonStyle="@style"
+                          Variant="@variant"
+                          Size="ButtonSize.Small"
+                          Disabled="@(!coQuyen)"
+                          title="@(coQuyen ? buoc.Ten : "Chỉ dành cho Phòng QLĐT (Admin)")"
+                          Click="@(() => Nav.NavigateTo(buoc.Href))" />
+            @if (buoc.So < 7)
+            {
+                <RadzenIcon Icon="chevron_right" Style="color:var(--rz-text-tertiary-color); font-size:16px;" />
+            }
+        }
+    </RadzenStack>
+</RadzenCard>
+
+@code {
+    [Parameter] public int BuocHienTai { get; set; } = 1;
+    [Parameter] public int SoPhongCanDoi { get; set; }
+    [CascadingParameter] private Task<AuthenticationState>? AuthStateTask { get; set; }
+
+    private UserRole _role = UserRole.Admin;
+
+    private static readonly (int So, string Ten, string Href, string Icon, UserRole[] Roles)[] CacBuoc =
+    {
+        (1, "Khởi tạo đợt TKB", "/workflow", "flag", new[] { UserRole.Admin, UserRole.LanhDao, UserRole.Khoa }),
+        (2, "Phân năm & Ghép/Tách", "/year-plan", "call_split", new[] { UserRole.Admin }),
+        (3, "Khoa phân GV", "/department-assign", "group_add", new[] { UserRole.Admin, UserRole.LanhDao, UserRole.Khoa }),
+        (4, "Độ khả thi", "/feasibility", "analytics", new[] { UserRole.Admin, UserRole.LanhDao, UserRole.Khoa }),
+        (5, "Xếp tự động", "/scheduler", "auto_awesome", new[] { UserRole.Admin }),
+        (6, "Xếp thủ công & Sửa lịch", "/timetable-manage", "edit_calendar", new[] { UserRole.Admin }),
+        (7, "Hiệu chỉnh & Công bố", "/reports", "verified_user", new[] { UserRole.Admin, UserRole.LanhDao })
+    };
+
+    private bool CoQuyenTruyCap(UserRole[] allowed) => allowed.Contains(_role);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var st = AuthStateTask is not null ? await AuthStateTask : await AuthStateProvider.GetAuthenticationStateAsync();
+        _role = ThongTinNguoiDungHelper.LayVaiTro(st.User);
+    }
+}

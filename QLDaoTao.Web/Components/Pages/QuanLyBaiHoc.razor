@@ -1,0 +1,227 @@
+@page "/lessons"
+@attribute [Authorize(Roles = "Admin,Khoa")]
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuTienTrinhVaKhaThi DichVuTienTrinh
+@inject DichVuDaoTaoVaRangBuoc DichVuDaoTao
+@inject DialogService Dialogs
+@inject NotificationService Notify
+
+<PageTitle>Quản lý Bài học (CTK Mức 2)</PageTitle>
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+        <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Chương trình khung Mức 2: Quản lý Bài học & Giảng viên" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
+        @if (_ctkLocked)
+        {
+            <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="@(_role == UserRole.Admin ? "CTK đã chốt (Admin có quyền ghi đè)" : "CTK đã chốt khóa")" />
+        }
+    </RadzenStack>
+    <RadzenDropDown TValue="int" Data="@VisibleSubjects.ToList()" ValueProperty="Id" TextProperty="Name" @bind-Value="_subjectId" Change="@KhiDoiMonAsync" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Style="width:300px;">
+        <Template Context="s">@(((Subject)s).ShortCode) — @(((Subject)s).Name) (@(((Subject)s).DefaultTotalPeriods)t)</Template>
+    </RadzenDropDown>
+</RadzenStack>
+
+@if (!string.IsNullOrEmpty(_msg))
+{
+    <RadzenAlert AlertStyle="@(_ok ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => _msg = string.Empty" Shade="Shade.Lighter" class="rz-mb-3">@_msg</RadzenAlert>
+}
+
+<RadzenRow Gap="1rem">
+    <RadzenColumn Size="12" SizeLG="5">
+        <RadzenStack Gap="1rem">
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenText TextStyle="TextStyle.H6" Text="@(_editLesson.Id == 0 ? "Thêm bài học mới" : $"Sửa bài học #{_editLesson.Id}")" class="rz-mb-3" Style="margin-top:0;" />
+                <RadzenRow Gap="0.6rem">
+                    <RadzenColumn Size="4"><RadzenFormField Text="Thứ tự" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" @bind-Value="_editLesson.OrderIndex" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="8"><RadzenFormField Text="Tên bài học *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="_editLesson.Title" Placeholder="Bài 1: Tổng quan..." Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="4"><RadzenFormField Text="Số tiết" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" @bind-Value="_editLesson.Periods" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="8"><RadzenFormField Text="Loại phòng" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="RoomType" Data="@RoomTypeOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="_editLesson.RoomType" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    @if (_role == UserRole.Admin)
+                    {
+                        <RadzenColumn Size="12"><RadzenFormField Text="Khoa phụ trách bài học" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int?" Data="@_departments" TextProperty="Name" ValueProperty="Id" @bind-Value="_editLesson.HostDepartmentId" AllowClear="true" Placeholder="-- Theo khoa của môn --" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    }
+                    <RadzenColumn Size="12"><RadzenFormField Text="Ghi chú" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="_editLesson.Notes" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                </RadzenRow>
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" class="rz-mt-3">
+                    <RadzenButton Text="Lưu bài học" Icon="save" ButtonStyle="ButtonStyle.Primary" Disabled="KhoaChinhSua" Click="LuuBaiHocAsync" />
+                    @if (_editLesson.Id > 0)
+                    {
+                        <RadzenButton Text="Hủy sửa" ButtonStyle="ButtonStyle.Light" Click="ResetForm" />
+                    }
+                </RadzenStack>
+            </RadzenCard>
+
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenText TextStyle="TextStyle.H6" Text="Phân công Giảng viên giảng dạy bài học" class="rz-mb-3" Style="margin-top:0;" />
+                <RadzenRow Gap="0.6rem">
+                    <RadzenColumn Size="12" SizeMD="6"><RadzenFormField Text="Bài học" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_lessons" TextProperty="Title" ValueProperty="Id" @bind-Value="_assignLessonId" Style="width:100%;"><Template Context="l">Bài @(((Lesson)l).OrderIndex): @(((Lesson)l).Title)</Template></RadzenDropDown></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="6"><RadzenFormField Text="Giảng viên" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_teachers" TextProperty="FullName" ValueProperty="Id" @bind-Value="_assignTeacherId" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Style="width:100%;"><Template Context="t">@(((Teacher)t).Code) - @(((Teacher)t).FullName)</Template></RadzenDropDown></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12">
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.45rem">
+                            <RadzenSwitch TValue="bool" @bind-Value="_assignIsPrimary" Name="swPrim" />
+                            <RadzenLabel Text="Giảng viên chính phụ trách bài" Component="swPrim" Style="font-size:0.86rem;" />
+                        </RadzenStack>
+                    </RadzenColumn>
+                </RadzenRow>
+                <RadzenButton Text="Gán GV vào bài học" Icon="person_add" ButtonStyle="ButtonStyle.Success" Disabled="KhoaChinhSua" Click="GanGvBaiHocAsync" class="rz-mt-3" />
+            </RadzenCard>
+        </RadzenStack>
+    </RadzenColumn>
+
+    <RadzenColumn Size="12" SizeLG="7">
+        <RadzenCard Variant="Variant.Outlined">
+            @{
+                var sub = _subjects.FirstOrDefault(s => s.Id == _subjectId);
+                var sumPeriods = _lessons.Sum(l => l.Periods);
+            }
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap" class="rz-mb-2">
+                <RadzenText TextStyle="TextStyle.H6" Text="@($"Danh sách bài học ({_lessons.Count} bài)")" Style="margin:0;" />
+                <RadzenBadge BadgeStyle="@(sub != null && sumPeriods == sub.DefaultTotalPeriods ? BadgeStyle.Success : BadgeStyle.Warning)" Text="@($"Tổng tiết: {sumPeriods} / {sub?.DefaultTotalPeriods ?? 0}")" />
+            </RadzenStack>
+            <RadzenDataGrid TItem="Lesson" Data="@_lessons" Density="Density.Compact" AllowColumnResize="true" EmptyText="Chưa có bài học nào cho môn này.">
+                <Columns>
+                    <RadzenDataGridColumn TItem="Lesson" Property="OrderIndex" Title="STT" Width="55px" />
+                    <RadzenDataGridColumn TItem="Lesson" Property="Title" Title="Tên bài học" MinWidth="240px"><Template Context="l"><b style="white-space:normal; word-break:break-word;" title="@l.Title">@l.Title</b></Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="Lesson" Property="Periods" Title="Tiết" Width="55px" />
+                    <RadzenDataGridColumn TItem="Lesson" Title="Loại phòng" Width="125px"><Template Context="l">@l.RoomType.ToLabel()</Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="Lesson" Title="GV phụ trách" MinWidth="130px">
+                        <Template Context="l">
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" Wrap="FlexWrap.Wrap">
+                                @foreach (var tl in _teacherLessons.Where(x => x.LessonId == l.Id))
+                                {
+                                    <RadzenButton Text="@($"{tl.Teacher?.Code}{(tl.IsPrimary ? "★" : "")} ×")" Size="ButtonSize.ExtraSmall" ButtonStyle="@(tl.IsPrimary ? ButtonStyle.Primary : ButtonStyle.Base)" Disabled="KhoaChinhSua" title="Bấm để gỡ phân công" Click="() => XoaGvBaiAsync(tl.Id)" />
+                                }
+                            </RadzenStack>
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="Lesson" Title="Thao tác" Width="115px" Sortable="false">
+                        <Template Context="l">
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                                <RadzenButton Text="Sửa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Base" Disabled="KhoaChinhSua" Click="() => SuaBai(l)" />
+                                <RadzenButton Text="Xóa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Disabled="KhoaChinhSua" Click="() => XoaBaiAsync(l)" />
+                            </RadzenStack>
+                        </Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        </RadzenCard>
+    </RadzenColumn>
+</RadzenRow>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthTask { get; set; }
+    private record RoomTypeOpt(RoomType Value, string Label);
+    private readonly List<RoomTypeOpt> RoomTypeOptions = Enum.GetValues<RoomType>().Select(r => new RoomTypeOpt(r, r.ToLabel())).ToList();
+
+    private UserRole _role;
+    private int? _myDeptId;
+    private int _subjectId, _assignLessonId, _assignTeacherId;
+    private bool _assignIsPrimary = true, _ctkLocked, _ok;
+    private List<Subject> _subjects = new();
+    private List<Department> _departments = new();
+    private List<Teacher> _teachers = new();
+    private List<Lesson> _lessons = new();
+    private List<TeacherLesson> _teacherLessons = new();
+    private HashSet<int> _hostDeptSubjectIds = new();
+    private HashSet<int> _lockedSubjectIds = new();
+    private Lesson _editLesson = new();
+    private string _msg = "";
+
+    private bool KhoaChinhSua => _ctkLocked && _role != UserRole.Admin;
+
+    private IEnumerable<Subject> VisibleSubjects =>
+        _role == UserRole.Khoa && _myDeptId.HasValue
+            ? _subjects.Where(s => s.DepartmentId == _myDeptId.Value || _hostDeptSubjectIds.Contains(s.Id))
+            : _subjects;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthTask is not null)
+        {
+            var st = await AuthTask;
+            _role = ThongTinNguoiDungHelper.LayVaiTro(st.User);
+            _myDeptId = ThongTinNguoiDungHelper.LayMaKhoa(st.User);
+        }
+        _subjects = await DichVuDanhMuc.LayDanhSachMonHocAsync();
+        _departments = await DichVuDanhMuc.LayDanhSachKhoaAsync();
+        _teachers = await DichVuDanhMuc.LayDanhSachGiaoVienAsync();
+        var allLessons = await DichVuTienTrinh.LayDanhSachBaiHocAsync();
+        if (_role == UserRole.Khoa && _myDeptId.HasValue)
+        {
+            _teachers = _teachers.Where(t => t.DepartmentId == _myDeptId.Value).ToList();
+            _hostDeptSubjectIds = allLessons.Where(l => l.HostDepartmentId == _myDeptId.Value).Select(l => l.SubjectId).ToHashSet();
+        }
+        var lessonSubjectIds = allLessons.Select(l => l.SubjectId).ToHashSet();
+        var curTerm = (await DichVuDanhMuc.LayDanhSachNamHocAsync()).FirstOrDefault(t => t.IsCurrent);
+        if (curTerm is not null)
+        {
+            var lockedIds = await DichVuTienTrinh.LayDanhSachMonBiKhoaCtkAsync(curTerm.Id);
+            _lockedSubjectIds = lockedIds.ToHashSet();
+        }
+        var firstSub = VisibleSubjects.FirstOrDefault(s => lessonSubjectIds.Contains(s.Id)) ?? VisibleSubjects.FirstOrDefault();
+        if (firstSub is not null)
+        {
+            _subjectId = firstSub.Id;
+            await TaiDuLieuAsync();
+        }
+    }
+
+    private async Task KhiDoiMonAsync(object _)
+    {
+        ResetForm();
+        await TaiDuLieuAsync();
+    }
+
+    private async Task TaiDuLieuAsync()
+    {
+        _ctkLocked = _lockedSubjectIds.Contains(_subjectId);
+        _lessons = await DichVuTienTrinh.LayDanhSachBaiHocAsync(_subjectId);
+        _teacherLessons = await DichVuTienTrinh.LayDanhSachGvBaiHocAsync(subjectId: _subjectId);
+        if (_editLesson.Id == 0) _editLesson.OrderIndex = _lessons.Count + 1;
+    }
+
+    private void SuaBai(Lesson l)
+    {
+        _editLesson = new Lesson
+        {
+            Id = l.Id, SubjectId = l.SubjectId, OrderIndex = l.OrderIndex,
+            Title = l.Title, Periods = l.Periods, RoomType = l.RoomType,
+            HostDepartmentId = l.HostDepartmentId, Notes = l.Notes
+        };
+    }
+
+    private void ResetForm() => _editLesson = new Lesson { SubjectId = _subjectId, OrderIndex = _lessons.Count + 1, Periods = 5 };
+
+    private async Task LuuBaiHocAsync()
+    {
+        _editLesson.SubjectId = _subjectId;
+        var res = await DichVuTienTrinh.LuuBaiHocAsync(_editLesson);
+        _ok = res.ThanhCong; _msg = res.ThongBao;
+        Notify.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error, "Bài học", _msg);
+        if (_ok) { ResetForm(); await TaiDuLieuAsync(); }
+    }
+
+    private async Task XoaBaiAsync(Lesson l)
+    {
+        var ok = await Dialogs.Confirm($"Xóa bài học '{l.Title}'?", "Xác nhận xóa", new ConfirmOptions { OkButtonText = "Xóa", CancelButtonText = "Hủy" });
+        if (ok != true) return;
+        var res = await DichVuTienTrinh.XoaBaiHocAsync(l.Id);
+        _ok = res.ThanhCong; _msg = res.ThongBao;
+        if (_ok) await TaiDuLieuAsync();
+    }
+
+    private async Task GanGvBaiHocAsync()
+    {
+        if (_assignLessonId <= 0 || _assignTeacherId <= 0) return;
+        var res = await DichVuTienTrinh.LuuGvBaiHocAsync(new GanGvBaiHocDto(_assignTeacherId, _assignLessonId, _assignIsPrimary));
+        _ok = res.ThanhCong; _msg = res.ThongBao;
+        if (_ok) await TaiDuLieuAsync();
+    }
+
+    private async Task XoaGvBaiAsync(int id)
+    {
+        var res = await DichVuTienTrinh.XoaGvBaiHocAsync(id);
+        _ok = res.ThanhCong; _msg = res.ThongBao;
+        if (_ok) await TaiDuLieuAsync();
+    }
+}

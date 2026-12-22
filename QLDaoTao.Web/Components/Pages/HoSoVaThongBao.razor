@@ -1,0 +1,302 @@
+@page "/profile"
+@attribute [Authorize]
+@inject DichVuXacThucTaiKhoan DichVuXacThuc
+@inject DichVuQuyTrinhThoiKhoaBieu DichVuQuyTrinh
+@inject TrangThaiThongBaoService TrangThaiThongBao
+@inject NotificationService Notify
+@inject IJSRuntime JS
+
+<PageTitle>Hồ sơ cá nhân & Thông báo</PageTitle>
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem" class="rz-mb-3">
+    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Thông tin cá nhân & Thông báo" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
+</RadzenStack>
+
+@if (!string.IsNullOrEmpty(_thongBaoTrangThai))
+{
+    <RadzenAlert AlertStyle="@(_thaoTacThanhCong ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => _thongBaoTrangThai = string.Empty" Shade="Shade.Lighter" class="rz-mb-3">@_thongBaoTrangThai</RadzenAlert>
+}
+
+@if (_taiKhoanHienTai?.MustChangePassword == true)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-3">
+        <b>Lưu ý bảo mật:</b> Tài khoản của bạn đang dùng mật khẩu mặc định ban đầu. Vui lòng đổi mật khẩu mới để bảo vệ tài khoản.
+    </RadzenAlert>
+}
+
+@if (!string.IsNullOrEmpty(_pendingToken) || !string.IsNullOrEmpty(_pendingFullName))
+{
+    <form id="rfSessionForm" method="post" action="/auth/refresh-session" style="display:none;">
+        <RadzenTextBox Name="accessToken" Value="@_pendingToken" />
+        <RadzenTextBox Name="fullName" Value="@_pendingFullName" />
+        <RadzenTextBox Name="returnUrl" Value="/profile" />
+    </form>
+}
+
+<RadzenRow Gap="1rem">
+    <RadzenColumn Size="12" SizeLG="5">
+        <RadzenStack Gap="1rem">
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenText TextStyle="TextStyle.H6" Text="Hồ sơ tài khoản" class="rz-mb-3" Style="margin-top:0;" />
+                @if (_taiKhoanHienTai is not null)
+                {
+                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" Wrap="FlexWrap.Wrap" class="rz-mb-3">
+                        <RadzenText TextStyle="TextStyle.Body2" Style="margin:0;">Tên đăng nhập: <b>@_taiKhoanHienTai.Username</b></RadzenText>
+                        <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@_taiKhoanHienTai.Role.ToLabel()" />
+                        @if (!string.IsNullOrWhiteSpace(_taiKhoanHienTai.Department?.Name))
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="@_taiKhoanHienTai.Department!.Name" />
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_taiKhoanHienTai.ClassGroup?.Code))
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="@($"Lớp {_taiKhoanHienTai.ClassGroup!.Code}")" />
+                        }
+                    </RadzenStack>
+                    <RadzenStack Gap="0.75rem">
+                        <RadzenFormField Text="Họ và tên" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenTextBox @bind-Value="_hoTen" Style="width:100%;" />
+                        </RadzenFormField>
+                        <RadzenRow Gap="0.75rem">
+                            <RadzenColumn Size="12" SizeSM="6">
+                                <RadzenFormField Text="Email" Variant="Variant.Outlined" Style="width:100%;">
+                                    <RadzenTextBox @bind-Value="_email" Style="width:100%;" />
+                                </RadzenFormField>
+                            </RadzenColumn>
+                            <RadzenColumn Size="12" SizeSM="6">
+                                <RadzenFormField Text="Số điện thoại" Variant="Variant.Outlined" Style="width:100%;">
+                                    <RadzenTextBox @bind-Value="_soDienThoai" Style="width:100%;" />
+                                </RadzenFormField>
+                            </RadzenColumn>
+                        </RadzenRow>
+                        <RadzenButton Text="Cập nhật hồ sơ" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="CapNhatHoSoAsync" IsBusy="_dangLuuHoSo" Style="align-self:flex-start;" />
+                    </RadzenStack>
+                }
+            </RadzenCard>
+
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenText TextStyle="TextStyle.H6" Text="Đổi mật khẩu" class="rz-mb-3" Style="margin-top:0;" />
+                <RadzenStack Gap="0.75rem">
+                    <RadzenRow Gap="0.75rem">
+                        <RadzenColumn Size="12" SizeSM="6">
+                            <RadzenFormField Text="Mật khẩu hiện tại" Variant="Variant.Outlined" Style="width:100%;">
+                                <RadzenPassword @bind-Value="_matKhauCu" Style="width:100%;" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn Size="12" SizeSM="6">
+                            <RadzenFormField Text="Mật khẩu mới (≥ 6 ký tự)" Variant="Variant.Outlined" Style="width:100%;">
+                                <RadzenPassword @bind-Value="_matKhauMoi" Style="width:100%;" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                    </RadzenRow>
+                    <RadzenButton Text="Đổi mật khẩu" Icon="lock_reset" ButtonStyle="ButtonStyle.Dark" Click="DoiMatKhauAsync" IsBusy="_dangDoiMk" Style="align-self:flex-start;" />
+                </RadzenStack>
+            </RadzenCard>
+        </RadzenStack>
+    </RadzenColumn>
+
+    <RadzenColumn Size="12" SizeLG="7">
+        <RadzenCard Variant="Variant.Outlined">
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem" class="rz-mb-3">
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                    <RadzenText TextStyle="TextStyle.H6" Text="Trung tâm Thông báo" Style="margin:0;" />
+                    <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{_tongThongBao} thông báo")" />
+                    @if (_soChuaDoc > 0)
+                    {
+                        <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="@($"{_soChuaDoc} chưa đọc")" />
+                    }
+                </RadzenStack>
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem" Wrap="FlexWrap.Wrap">
+                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.35rem">
+                        <RadzenSwitch TValue="bool" @bind-Value="_chiChuaDoc" Change="@(_ => TaiTrangThongBaoAsync(1))" Name="swUnread" />
+                        <RadzenLabel Text="Chỉ chưa đọc" Component="swUnread" Style="font-size:0.85rem;" />
+                    </RadzenStack>
+                    @if (_soChuaDoc > 0)
+                    {
+                        <RadzenButton Text="Đánh dấu tất cả đã đọc" Icon="done_all" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="DanhDauTatCaDaDocAsync" />
+                    }
+                </RadzenStack>
+            </RadzenStack>
+
+            @if (_danhSachThongBao.Count == 0)
+            {
+                <RadzenText TextStyle="TextStyle.Body2" Style="color:var(--rz-text-secondary-color);">
+                    @(_chiChuaDoc ? "Bạn không còn thông báo nào chưa đọc." : "Chưa có thông báo nào.")
+                </RadzenText>
+            }
+            else
+            {
+                <RadzenStack Gap="0.5rem">
+                    @foreach (var thongBao in _danhSachThongBao)
+                    {
+                        var linkDich = LayDuongDanLienQuan(thongBao);
+                        <RadzenCard Variant="@(thongBao.IsRead ? Variant.Outlined : Variant.Filled)" Style="@(thongBao.IsRead ? "padding:0.75rem;" : "padding:0.75rem; background:var(--rz-info-lighter); border:1px solid var(--rz-info-light);")">
+                            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Start" Gap="0.75rem" Wrap="FlexWrap.Wrap">
+                                <RadzenStack Gap="0.2rem" Style="flex:1; min-width:220px;">
+                                    <RadzenText TextStyle="TextStyle.Subtitle2" Style="margin:0; font-weight:700;">@thongBao.Title</RadzenText>
+                                    <RadzenText TextStyle="TextStyle.Body2" Style="margin:0;">@thongBao.Message</RadzenText>
+                                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem" class="rz-mt-1">
+                                        <RadzenText TextStyle="TextStyle.Caption" Style="margin:0; color:var(--rz-text-secondary-color);">@thongBao.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</RadzenText>
+                                        @if (!string.IsNullOrEmpty(linkDich))
+                                        {
+                                            <RadzenLink Path="@linkDich" Text="Mở mục liên quan →" Style="font-size:0.78rem; font-weight:600;" />
+                                        }
+                                    </RadzenStack>
+                                </RadzenStack>
+                                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem" Wrap="FlexWrap.Wrap" AlignItems="AlignItems.Center">
+                                    @if (!thongBao.IsRead)
+                                    {
+                                        <RadzenButton Text="Đã đọc" Icon="check" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.ExtraSmall" Click="() => DanhDauDaDocAsync(thongBao.Id)" />
+                                    }
+                                    @if (thongBao.RequiresConfirmation && !thongBao.IsConfirmedByCurrentUser)
+                                    {
+                                        <RadzenButton Text="Xác nhận đã nhận" Icon="verified" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.ExtraSmall" Click="() => XacNhanThongBaoAsync(thongBao.Id)" />
+                                    }
+                                    else if (thongBao.IsConfirmedByCurrentUser)
+                                    {
+                                        <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Đã xác nhận" />
+                                    }
+                                </RadzenStack>
+                            </RadzenStack>
+                        </RadzenCard>
+                    }
+                </RadzenStack>
+
+                @if (_tongThongBao > _pageSize)
+                {
+                    <RadzenPager Count="@_tongThongBao" PageSize="@_pageSize" PageNumbersCount="5" PageChanged="OnPageChangedAsync" class="rz-mt-3" />
+                }
+            }
+        </RadzenCard>
+    </RadzenColumn>
+</RadzenRow>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? TrangThaiXacThucTask { get; set; }
+
+    private AppUser? _taiKhoanHienTai;
+    private string _hoTen = string.Empty;
+    private string _email = string.Empty;
+    private string _soDienThoai = string.Empty;
+    private string _matKhauCu = string.Empty;
+    private string _matKhauMoi = string.Empty;
+    private string _pendingToken = string.Empty;
+    private string _pendingFullName = string.Empty;
+    private List<SystemNotification> _danhSachThongBao = new();
+    private string _thongBaoTrangThai = string.Empty;
+    private bool _thaoTacThanhCong, _chiChuaDoc, _dangLuuHoSo, _dangDoiMk, _shouldSubmitRefresh;
+    private int _page = 1, _pageSize = 15, _tongThongBao, _soChuaDoc;
+
+    protected override async Task OnInitializedAsync() => await TaiDuLieuAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_shouldSubmitRefresh)
+        {
+            _shouldSubmitRefresh = false;
+            await JS.InvokeVoidAsync("qlVoice.submitForm", "rfSessionForm");
+        }
+    }
+
+    private async Task TaiDuLieuAsync()
+    {
+        var (maNguoiDung, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
+        _taiKhoanHienTai = await DichVuXacThuc.LayTaiKhoanTheoMaAsync(maNguoiDung);
+        if (_taiKhoanHienTai is not null)
+        {
+            _hoTen = _taiKhoanHienTai.FullName;
+            _email = _taiKhoanHienTai.Email;
+            _soDienThoai = _taiKhoanHienTai.Phone;
+            await TaiTrangThongBaoAsync(_page);
+        }
+    }
+
+    private async Task TaiTrangThongBaoAsync(int page)
+    {
+        _page = Math.Max(1, page);
+        var dto = await DichVuQuyTrinh.LayThongBaoPhanTrangAsync(_page, _pageSize, _chiChuaDoc);
+        _danhSachThongBao = dto.Items ?? new();
+        _tongThongBao = dto.TotalCount;
+        _soChuaDoc = dto.UnreadCount;
+    }
+
+    private async Task OnPageChangedAsync(PagerEventArgs args)
+        => await TaiTrangThongBaoAsync(args.PageIndex + 1);
+
+    private async Task CapNhatHoSoAsync()
+    {
+        if (_taiKhoanHienTai is null) return;
+        _dangLuuHoSo = true;
+        try
+        {
+            var ketQua = await DichVuXacThuc.CapNhatHoSoCaNhanAsync(_taiKhoanHienTai.Id, _hoTen, _email, _soDienThoai);
+            _thaoTacThanhCong = ketQua.ThanhCong;
+            _thongBaoTrangThai = ketQua.ThongBao;
+            Notify.Notify(ketQua.ThanhCong ? NotificationSeverity.Success : NotificationSeverity.Error, "Hồ sơ", ketQua.ThongBao);
+            if (ketQua.ThanhCong && !string.IsNullOrWhiteSpace(_hoTen) && _hoTen.Trim() != _taiKhoanHienTai.FullName)
+            {
+                _pendingFullName = _hoTen.Trim();
+                _pendingToken = string.Empty;
+                _shouldSubmitRefresh = true;
+                return;
+            }
+            await TaiDuLieuAsync();
+        }
+        finally { _dangLuuHoSo = false; }
+    }
+
+    private async Task DoiMatKhauAsync()
+    {
+        if (_taiKhoanHienTai is null) return;
+        _dangDoiMk = true;
+        try
+        {
+            var (ketQua, newToken) = await DichVuXacThuc.DoiMatKhauVaNhanTokenAsync(_matKhauCu, _matKhauMoi);
+            _thaoTacThanhCong = ketQua.ThanhCong;
+            _thongBaoTrangThai = ketQua.ThongBao;
+            Notify.Notify(ketQua.ThanhCong ? NotificationSeverity.Success : NotificationSeverity.Error, "Đổi mật khẩu", ketQua.ThongBao);
+            if (ketQua.ThanhCong)
+            {
+                _matKhauCu = string.Empty;
+                _matKhauMoi = string.Empty;
+                if (!string.IsNullOrWhiteSpace(newToken))
+                {
+                    _pendingToken = newToken;
+                    _pendingFullName = _hoTen;
+                    _shouldSubmitRefresh = true;
+                }
+            }
+        }
+        finally { _dangDoiMk = false; }
+    }
+
+    private async Task DanhDauDaDocAsync(int maThongBao)
+    {
+        await DichVuQuyTrinh.DanhDauDaDocThongBaoAsync(maThongBao);
+        await TaiTrangThongBaoAsync(_page);
+        await TrangThaiThongBao.BaoThayDoiAsync();
+    }
+
+    private async Task DanhDauTatCaDaDocAsync()
+    {
+        var kq = await DichVuQuyTrinh.DanhDauTatCaDaDocAsync();
+        if (kq.ThanhCong) Notify.Notify(NotificationSeverity.Success, "Thông báo", kq.ThongBao);
+        await TaiTrangThongBaoAsync(1);
+        await TrangThaiThongBao.BaoThayDoiAsync();
+    }
+
+    private async Task XacNhanThongBaoAsync(int maThongBao)
+    {
+        await DichVuQuyTrinh.XacNhanThongBaoAsync(maThongBao);
+        await TaiTrangThongBaoAsync(_page);
+        await TrangThaiThongBao.BaoThayDoiAsync();
+    }
+
+    private static string? LayDuongDanLienQuan(SystemNotification n)
+    {
+        var text = $"{n.Title} {n.Message}".ToLowerInvariant();
+        if (text.Contains("lịch thi") || text.Contains("ca thi")) return "/exams";
+        if (text.Contains("đổi lịch") || text.Contains("mượn phòng") || text.Contains("đề xuất")) return "/requests";
+        if (text.Contains("công bố") || text.Contains("học bù") || text.Contains("thời khóa biểu")) return "/lookup";
+        return null;
+    }
+}

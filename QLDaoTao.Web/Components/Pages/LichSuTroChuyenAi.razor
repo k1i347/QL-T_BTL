@@ -1,0 +1,442 @@
+@page "/ai-history"
+@attribute [Authorize(Roles = "Admin")]
+@implements IDisposable
+@inject DichVuTroLyAgent Agent
+@inject DichVuLichSuChatAi LichSuChat
+@inject CauHinhAiAgent AiConfig
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuQuyTrinhThoiKhoaBieu Versions
+@inject DichVuTraCuuVaBaoCao Reports
+@inject DialogService Dialogs
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>Trò chuyện với AI</PageTitle>
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
+    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Trò chuyện với AI" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
+    <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{sessions.Count} cuộc trò chuyện")" />
+</RadzenStack>
+
+<RadzenRow Gap="1rem">
+    <RadzenColumn Size="12" SizeMD="4" SizeLG="3">
+        <RadzenCard Variant="Variant.Outlined" Style="height:72vh; display:flex; flex-direction:column; gap:0.65rem;">
+            <RadzenButton Text="Cuộc trò chuyện mới" Icon="add" ButtonStyle="ButtonStyle.Primary" Style="width:100%;" Disabled="@busy" Click="StartNewChatAsync" />
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+                <RadzenText TextStyle="TextStyle.Caption" Text="Lịch sử hội thoại" Style="margin:0; font-weight:700;" />
+                @if (sessions.Count > 0)
+                {
+                    <RadzenButton Text="Xóa hết" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Disabled="@busy" Click="DeleteAllAsync" />
+                }
+            </RadzenStack>
+            <RadzenStack Gap="0.35rem" Style="flex:1; overflow:auto;">
+                @if (sessions.Count == 0)
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" Text="Chưa có cuộc trò chuyện nào." Style="color:var(--rz-text-secondary-color); text-align:center; padding:1rem 0;" />
+                }
+                else
+                {
+                    @foreach (var s in sessions)
+                    {
+                        <RadzenCard Variant="@(activeSessionId == s.Id ? Variant.Filled : Variant.Outlined)" Style="@(activeSessionId == s.Id ? "padding:0.45rem 0.6rem; background:var(--rz-info-lighter);" : "padding:0.45rem 0.6rem;")">
+                            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Gap="0.25rem">
+                                <RadzenButton Variant="Variant.Text" Size="ButtonSize.Small" Style="flex:1; min-width:0; text-align:left; justify-content:flex-start; overflow:hidden; padding:0.15rem 0.25rem;" Click="() => SelectSessionAsync(s)">
+                                    <RadzenStack Gap="0" Style="overflow:hidden; min-width:0; width:100%;">
+                                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:block; max-width:100%;">@s.Title</RadzenText>
+                                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="font-size:0.7rem; color:var(--rz-text-secondary-color);">@s.UpdatedAt.ToLocalTime().ToString("dd/MM HH:mm") · @s.Messages.Count tin</RadzenText>
+                                    </RadzenStack>
+                                </RadzenButton>
+                                <RadzenButton Icon="edit" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Disabled="@busy" Click="() => RenameSessionDialogAsync(s)" />
+                                <RadzenButton Icon="close" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Disabled="@busy" Click="() => DeleteSession(s.Id)" />
+                            </RadzenStack>
+                        </RadzenCard>
+                    }
+                }
+            </RadzenStack>
+        </RadzenCard>
+    </RadzenColumn>
+
+    <RadzenColumn Size="12" SizeMD="8" SizeLG="9">
+        <RadzenCard Variant="Variant.Outlined" Style="height:72vh; display:flex; flex-direction:column; gap:0.65rem;">
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap" Gap="0.5rem">
+                <RadzenStack Gap="0">
+                    <RadzenText TextStyle="TextStyle.H6" Text="@(activeSession?.Title ?? "Cuộc trò chuyện mới")" Style="margin:0;" />
+                    @if (activeSession is not null)
+                    {
+                        <RadzenText TextStyle="TextStyle.Caption" Text="@($"{activeSession.AcademicYear} · {activeSession.VersionName} · {activeSession.UpdatedAt.ToLocalTime():dd/MM/yyyy HH:mm}")" Style="margin:0; color:var(--rz-text-secondary-color);" />
+                    }
+                </RadzenStack>
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.35rem" AlignItems="AlignItems.Center">
+                    <RadzenButton Text="@(connOk ? "Colab OK" : "Cấu hình Colab")" Icon="settings" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="ToggleConfigAsync" />
+                    <RadzenButton Icon="@(voiceEnabled ? "volume_up" : "volume_off")" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="ToggleVoice" title="@(voiceEnabled ? "Tắt giọng nói" : "Bật giọng nói")" />
+                    @if (activeSession is not null)
+                    {
+                        <RadzenButton Text="Đổi tên" Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Disabled="@busy" Click="() => RenameSessionDialogAsync(activeSession)" />
+                        <RadzenButton Text="Xóa phiên" Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger" Disabled="@busy" Click="() => DeleteSession(activeSession.Id)" />
+                    }
+                </RadzenStack>
+            </RadzenStack>
+
+            @if (showConfig)
+            {
+                <RadzenCard Variant="Variant.Filled" Style="padding:0.75rem;">
+                    <RadzenRow Gap="0.5rem" AlignItems="AlignItems.End">
+                        <RadzenColumn Size="12" SizeMD="6"><RadzenFormField Text="URL Ollama / Colab Tunnel" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="endpointUrl" Disabled="@busy" Placeholder="http://127.0.0.1:11434" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                        <RadzenColumn Size="12" SizeMD="3">
+                            <RadzenFormField Text="Model" Variant="Variant.Outlined" Style="width:100%;">
+                                @if (availableModels.Count > 0) { <RadzenDropDown TValue="string" Data="@availableModels" @bind-Value="selectedModel" Disabled="@busy" Style="width:100%;" /> }
+                                else { <RadzenTextBox @bind-Value="selectedModel" Disabled="@busy" Placeholder="ql-daotao-agent" Style="width:100%;" /> }
+                            </RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn Size="12" SizeMD="3">
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.3rem">
+                                <RadzenButton Text="Lưu & Test" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Disabled="@busy" Click="SaveAndTestEndpointAsync" />
+                                <RadzenButton Text="Local" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Disabled="@busy" Click="ResetLocalEndpointAsync" />
+                            </RadzenStack>
+                        </RadzenColumn>
+                    </RadzenRow>
+                    @if (!string.IsNullOrEmpty(connStatus))
+                    {
+                        <RadzenAlert AlertStyle="@(connOk ? AlertStyle.Success : AlertStyle.Warning)" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mt-2">@connStatus</RadzenAlert>
+                    }
+                </RadzenCard>
+            }
+
+            <RadzenStack Gap="0.5rem" Style="flex:1; overflow:auto; padding-right:0.25rem;">
+                @if (liveMessages.Count == 0 && !busy)
+                {
+                    <RadzenStack AlignItems="AlignItems.Center" JustifyContent="JustifyContent.Center" Gap="0.75rem" Style="flex:1;">
+                        <RadzenIcon Icon="forum" Style="font-size:2.5rem; color:var(--rz-primary);" />
+                        <RadzenText TextStyle="TextStyle.H6" Text="Trợ lý Quản lý Đào tạo" Style="margin:0;" />
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.4rem" Wrap="FlexWrap.Wrap" JustifyContent="JustifyContent.Center">
+                            <RadzenButton Text="Kiểm tra xung đột lịch hiện tại" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click='() => QuickSendAsync("Kiểm tra xung đột lịch hiện tại và cách xử lý")' />
+                            <RadzenButton Text="Tổng quan danh mục" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click='() => QuickSendAsync("Thống kê lớp học, giáo viên, phòng học và năm học hiện có")' />
+                            <RadzenButton Text="Hướng dẫn xếp lịch mới" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click='() => QuickSendAsync("Hướng dẫn thêm lịch học cho năm học mới")' />
+                        </RadzenStack>
+                    </RadzenStack>
+                }
+                else
+                {
+                    @foreach (var m in liveMessages)
+                    {
+                        <RadzenCard Variant="Variant.Outlined" Style="@(m.Role == "user" ? "align-self:flex-end; max-width:85%; background:var(--rz-info-lighter); padding:0.65rem 0.85rem;" : "align-self:flex-start; max-width:90%; padding:0.65rem 0.85rem;")">
+                            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Gap="0.5rem" class="rz-mb-1">
+                                <b style="font-size:0.78rem;">@(m.Role == "user" ? "Cán bộ" : "AI Agent") · @m.Timestamp.ToLocalTime().ToString("HH:mm:ss")</b>
+                                @if (m.Role != "user")
+                                {
+                                    <RadzenButton Icon="volume_up" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Base" Variant="Variant.Text" Click="() => SpeakAsync(m.Content)" />
+                                }
+                            </RadzenStack>
+                            <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0" Style="white-space:pre-wrap;">@m.Content</RadzenText>
+                            @if (m.Role != "user" && m.SuggestedAction is not null)
+                            {
+                                <RadzenStack class="rz-mt-2" Orientation="Orientation.Horizontal">
+                                    @if (!m.ActionExecuted)
+                                    {
+                                        <RadzenButton Text="@($"Thực hiện: {m.SuggestedAction.Label}")" Icon="play_arrow" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Primary" Disabled="@busy" Click="() => ExecuteActionAsync(m)" />
+                                    }
+                                    else { <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Đã thực hiện" /> }
+                                </RadzenStack>
+                            }
+                            @if (m.Traces.Any(t => t.IsWrite))
+                            {
+                                <RadzenAccordion class="rz-mt-2">
+                                    <Items>
+                                        <RadzenAccordionItem Text="@($"{m.Traces.Count(t => t.IsWrite)} thao tác đã thực hiện")">
+                                            <RadzenStack Gap="0.2rem">
+                                                @foreach (var t in m.Traces.Where(t => t.IsWrite))
+                                                {
+                                                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.3rem">
+                                                        <RadzenIcon Icon="@(t.Success ? "check_circle" : "cancel")" Style="@($"font-size:15px; color:{(t.Success ? "var(--rz-success)" : "var(--rz-danger)")};")" />
+                                                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">@t.Summary</RadzenText>
+                                                    </RadzenStack>
+                                                }
+                                            </RadzenStack>
+                                        </RadzenAccordionItem>
+                                    </Items>
+                                </RadzenAccordion>
+                            }
+                        </RadzenCard>
+                    }
+                    @if (busy)
+                    {
+                        <RadzenCard Variant="Variant.Outlined" Style="align-self:flex-start; padding:0.6rem 0.85rem;">
+                            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.ExtraSmall" class="rz-mr-2" />
+                            <span>Đang kiểm tra dữ liệu & phản hồi...</span>
+                        </RadzenCard>
+                    }
+                }
+
+                @if (warnings.Count > 0)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
+                        <RadzenStack Gap="0.15rem">
+                            <b>Cảnh báo (@warnings.Count):</b>
+                            @foreach (var w in warnings) { <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">• @w</RadzenText> }
+                        </RadzenStack>
+                    </RadzenAlert>
+                }
+                @if (mutated)
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Success" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
+                        Hệ thống đã cập nhật dữ liệu.
+                        <RadzenButton Text="Tải lại trang" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Primary" Click="RefreshPage" class="rz-ml-2" />
+                    </RadzenAlert>
+                }
+                @if (!string.IsNullOrEmpty(status))
+                {
+                    <RadzenAlert AlertStyle="@(hasError ? AlertStyle.Warning : AlertStyle.Info)" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">@status</RadzenAlert>
+                }
+            </RadzenStack>
+
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.End">
+                <RadzenTextArea @bind-Value="question" MaxLength="1500" Rows="2" Placeholder="Nhập câu hỏi hoặc yêu cầu cho Trợ lý AI..." Disabled="@busy" Style="flex:1;" />
+                <RadzenButton Text="@(busy ? "Đang gửi..." : "Gửi")" Icon="send" ButtonStyle="ButtonStyle.Primary" Disabled="@(busy || string.IsNullOrWhiteSpace(question))" Click="SendAsync" />
+            </RadzenStack>
+        </RadzenCard>
+    </RadzenColumn>
+</RadzenRow>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? Auth { get; set; }
+
+    private List<AcademicTerm> terms = new();
+    private List<TimetableVersion> versions = new();
+    private List<PhienChatAi> sessions = new();
+    private List<TinNhanChatAi> liveMessages = new();
+    private List<string> warnings = new(), availableModels = new();
+    private string? activeSessionId;
+    private PhienChatAi? activeSession;
+    private int term, version;
+    private string question = "", status = "", endpointUrl = "", selectedModel = "", connStatus = "";
+    private bool busy, hasError, mutated, voiceEnabled = true, showConfig, connOk;
+
+    protected override async Task OnInitializedAsync()
+    {
+        endpointUrl = AiConfig.BaseUrl;
+        selectedModel = AiConfig.Model;
+        AiConfig.KhiThayDoi += OnAiConfigChanged;
+        LichSuChat.KhiThayDoi += OnHistoryChanged;
+        terms = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        term = (terms.FirstOrDefault(t => t.IsCurrent) ?? terms.FirstOrDefault())?.Id ?? 0;
+        await LoadVersionsAsync();
+
+        sessions = await LichSuChat.LayTatCaAsync();
+        var latest = sessions.FirstOrDefault();
+        if (latest is not null) await SelectSessionAsync(latest);
+        _ = KiemTraKetNoiAsync();
+    }
+
+    public void Dispose()
+    {
+        AiConfig.KhiThayDoi -= OnAiConfigChanged;
+        LichSuChat.KhiThayDoi -= OnHistoryChanged;
+    }
+
+    private async void OnAiConfigChanged()
+    {
+        try { await InvokeAsync(() => { endpointUrl = AiConfig.BaseUrl; selectedModel = AiConfig.Model; StateHasChanged(); }); } catch { }
+    }
+
+    private async Task KiemTraKetNoiAsync()
+    {
+        try
+        {
+            var check = await Agent.KiemTraKetNoiAsync();
+            await InvokeAsync(() =>
+            {
+                connOk = check.Ok; availableModels = check.Models;
+                if (!string.IsNullOrEmpty(check.SelectedModel)) selectedModel = check.SelectedModel;
+                connStatus = check.Status; StateHasChanged();
+            });
+        }
+        catch { }
+    }
+
+    private async Task ToggleConfigAsync()
+    {
+        showConfig = !showConfig;
+        if (showConfig) { endpointUrl = AiConfig.BaseUrl; selectedModel = AiConfig.Model; await KiemTraKetNoiAsync(); }
+    }
+
+    private async Task SaveAndTestEndpointAsync()
+    {
+        var saved = await AiConfig.CapNhatAsync(endpointUrl, selectedModel);
+        if (!saved.Ok) { connOk = false; connStatus = saved.Message; return; }
+        var check = await Agent.KiemTraKetNoiAsync();
+        connOk = check.Ok; availableModels = check.Models;
+        if (!string.IsNullOrEmpty(check.SelectedModel)) { selectedModel = check.SelectedModel; await AiConfig.CapNhatAsync(endpointUrl, selectedModel); }
+        connStatus = check.Status;
+    }
+
+    private async Task ResetLocalEndpointAsync()
+    {
+        endpointUrl = "http://127.0.0.1:11434"; selectedModel = "ql-daotao-agent";
+        await SaveAndTestEndpointAsync();
+    }
+
+    private async void OnHistoryChanged()
+    {
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                sessions = await LichSuChat.LayTatCaAsync();
+                if (activeSessionId is not null)
+                {
+                    activeSession = sessions.FirstOrDefault(x => x.Id == activeSessionId);
+                    if (activeSession is not null) liveMessages = activeSession.Messages.ToList();
+                }
+                StateHasChanged();
+            });
+        }
+        catch { }
+    }
+
+    private async Task LoadVersionsAsync(int? preferredVersionId = null)
+    {
+        if (term <= 0) { versions = new(); version = 0; return; }
+        var all = await Versions.LayDanhSachPhienBanAsync(term);
+        versions = all.Where(v => v.Status != TimetableStatus.Archived).OrderByDescending(v => v.Id).ToList();
+        if (preferredVersionId.HasValue && versions.Any(v => v.Id == preferredVersionId.Value)) { version = preferredVersionId.Value; return; }
+        var preferred = await Reports.LayMaPhienBanHienThiAsync(term);
+        version = preferred.HasValue && versions.Any(v => v.Id == preferred.Value) ? preferred.Value : (versions.FirstOrDefault()?.Id ?? 0);
+    }
+
+    private async Task SelectSessionAsync(PhienChatAi s)
+    {
+        activeSessionId = s.Id; activeSession = s; liveMessages = s.Messages.ToList();
+        warnings.Clear(); status = ""; hasError = false; mutated = false;
+        if (s.TermId > 0 && terms.Any(t => t.Id == s.TermId))
+        {
+            if (term != s.TermId) { term = s.TermId; await LoadVersionsAsync(s.VersionId > 0 ? s.VersionId : null); }
+            else if (s.VersionId > 0 && versions.Any(v => v.Id == s.VersionId)) version = s.VersionId;
+        }
+    }
+
+    private Task StartNewChatAsync()
+    {
+        activeSessionId = null; activeSession = null; liveMessages = new();
+        warnings.Clear(); status = ""; hasError = false; mutated = false;
+        return Task.CompletedTask;
+    }
+
+    private async Task RenameSessionDialogAsync(PhienChatAi s)
+    {
+        string newTitle = s.Title;
+        var ok = await Dialogs.OpenAsync("Đổi tên cuộc trò chuyện",
+            ds => @<RadzenStack Gap="0.75rem">
+                <RadzenFormField Text="Tên mới *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="newTitle" MaxLength="80" Style="width:100%;" /></RadzenFormField>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Hủy" ButtonStyle="ButtonStyle.Light" Click="() => ds.Close(false)" />
+                    <RadzenButton Text="Lưu tên" ButtonStyle="ButtonStyle.Primary" Click="() => ds.Close(true)" />
+                </RadzenStack>
+            </RadzenStack>,
+            new DialogOptions { Width = "420px", CloseDialogOnOverlayClick = true });
+        if (ok is true && !string.IsNullOrWhiteSpace(newTitle))
+        {
+            await LichSuChat.CapNhatTieuDeAsync(s.Id, newTitle.Trim(), aiTitled: true);
+            sessions = await LichSuChat.LayTatCaAsync();
+            if (activeSessionId is not null) activeSession = sessions.FirstOrDefault(x => x.Id == activeSessionId);
+        }
+    }
+
+    private async Task QuickSendAsync(string prompt) { if (busy) return; question = prompt; await SendAsync(); }
+
+    private async Task SendAsync()
+    {
+        if (busy || string.IsNullOrWhiteSpace(question)) return;
+        busy = true; status = ""; hasError = false;
+        var q = question.Trim(); question = "";
+        var (userId, _, fullName, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+        var year = terms.FirstOrDefault(t => t.Id == term)?.AcademicYear ?? (term > 0 ? term.ToString() : "Hệ thống");
+        var ver = version > 0 ? (versions.FirstOrDefault(v => v.Id == version)?.Name ?? $"Phiên bản #{version}") : "Tổng quan hệ thống";
+
+        var userMsg = new TinNhanChatAi("user", q, DateTime.UtcNow, null, new());
+        liveMessages.Add(userMsg);
+        var sessionIdForTurn = await LichSuChat.LuuTinNhanAsync(activeSessionId, userId, fullName, term, year, version, ver, userMsg);
+        activeSessionId = sessionIdForTurn;
+        sessions = await LichSuChat.LayTatCaAsync();
+        activeSession = sessions.FirstOrDefault(x => x.Id == sessionIdForTurn);
+
+        try
+        {
+            var promptHistory = liveMessages.Select(m => (m.Role, m.Content)).ToList();
+            var res = await Agent.XuLyYeuCauAsync(term, version, userId, promptHistory, thucThiTuDong: false);
+            if (!string.IsNullOrEmpty(res.Error)) { hasError = true; status = res.Error; return; }
+            if (res.ResolvedTermId > 0) term = res.ResolvedTermId;
+            if (res.ResolvedVersionId > 0) version = res.ResolvedVersionId;
+            var botMsg = new TinNhanChatAi("assistant", res.Reply, DateTime.UtcNow, res.ModelUsed, res.Traces, res.SuggestedAction);
+            liveMessages.Add(botMsg);
+            await LichSuChat.LuuTinNhanAsync(sessionIdForTurn, userId, fullName, res.ResolvedTermId, string.IsNullOrEmpty(res.ResolvedYear) ? year : res.ResolvedYear, res.ResolvedVersionId, string.IsNullOrEmpty(res.ResolvedVersionName) ? ver : res.ResolvedVersionName, botMsg);
+            if ((await LichSuChat.LayTheoIdAsync(sessionIdForTurn))?.AiTitled != true) _ = DatTieuDeAiAsync(sessionIdForTurn, q, res.Reply);
+            sessions = await LichSuChat.LayTatCaAsync();
+            activeSession = sessions.FirstOrDefault(x => x.Id == sessionIdForTurn);
+            warnings = res.Warnings;
+            if (res.DataMutated) mutated = true;
+            if (voiceEnabled && res.Reply.Length <= 280) await SpeakAsync(res.Reply);
+        }
+        finally { busy = false; }
+    }
+
+    private async Task ExecuteActionAsync(TinNhanChatAi targetMsg)
+    {
+        if (busy || targetMsg.SuggestedAction is null) return;
+        busy = true; status = ""; hasError = false;
+        var sessionIdForTurn = activeSessionId;
+        var execPrompt = $"Người dùng vừa bấm nút Thực hiện ({targetMsg.SuggestedAction.Label}). Hãy thực hiện ngay: {targetMsg.SuggestedAction.Command}";
+        try
+        {
+            var (userId, _, fullName, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+            var res = await Agent.XuLyYeuCauAsync(term, version, userId, liveMessages.Select(m => (m.Role, m.Content)).Append(("user", execPrompt)).ToList(), thucThiTuDong: true);
+            if (!string.IsNullOrEmpty(res.Error)) { hasError = true; status = res.Error; return; }
+            if (sessionIdForTurn is not null) await LichSuChat.DanhDauDaThucHienAsync(sessionIdForTurn, targetMsg.Timestamp);
+            if (res.ResolvedTermId > 0) term = res.ResolvedTermId;
+            if (res.ResolvedVersionId > 0) version = res.ResolvedVersionId;
+            var botMsg = new TinNhanChatAi("assistant", res.Reply, DateTime.UtcNow, res.ModelUsed, res.Traces);
+            liveMessages.Add(botMsg);
+            await LichSuChat.LuuTinNhanAsync(sessionIdForTurn, userId, fullName, res.ResolvedTermId, string.IsNullOrEmpty(res.ResolvedYear) ? "Hệ thống" : res.ResolvedYear, res.ResolvedVersionId, string.IsNullOrEmpty(res.ResolvedVersionName) ? "Tổng quan hệ thống" : res.ResolvedVersionName, botMsg);
+            sessions = await LichSuChat.LayTatCaAsync();
+            activeSession = sessionIdForTurn is not null ? sessions.FirstOrDefault(x => x.Id == sessionIdForTurn) : null;
+            if (activeSession is not null) liveMessages = activeSession.Messages.ToList();
+            warnings = res.Warnings;
+            if (res.DataMutated) mutated = true;
+            status = res.DataMutated ? "Đã thực hiện thay đổi trên hệ thống." : "";
+            if (voiceEnabled && res.Reply.Length <= 280) await SpeakAsync(res.Reply);
+        }
+        finally { busy = false; }
+    }
+
+    private async Task DatTieuDeAiAsync(string sessionId, string cauHoi, string traLoi)
+    {
+        var title = await Agent.TaoTieuDeHoiThoaiAsync(cauHoi, traLoi);
+        await LichSuChat.CapNhatTieuDeAsync(sessionId, title, aiTitled: true);
+    }
+
+    private async Task DeleteSession(string id)
+    {
+        await LichSuChat.XoaPhienAsync(id);
+        sessions = await LichSuChat.LayTatCaAsync();
+        if (activeSessionId == id)
+        {
+            var next = sessions.FirstOrDefault();
+            activeSessionId = next?.Id; activeSession = next; liveMessages = next?.Messages.ToList() ?? new();
+        }
+    }
+
+    private async Task DeleteAllAsync()
+    {
+        var ok = await Dialogs.Confirm("Xóa toàn bộ lịch sử trò chuyện AI?", "Xác nhận xóa", new ConfirmOptions { OkButtonText = "Xóa hết", CancelButtonText = "Hủy" });
+        if (ok != true) return;
+        await LichSuChat.XoaTatCaAsync(); sessions = new(); await StartNewChatAsync();
+    }
+
+    private async Task ToggleVoice()
+    {
+        voiceEnabled = !voiceEnabled;
+        if (!voiceEnabled) { try { await JS.InvokeVoidAsync("qlVoice.stop"); } catch { } }
+    }
+
+    private async Task SpeakAsync(string text) { try { await JS.InvokeVoidAsync("qlVoice.speak", text); } catch { } }
+    private void RefreshPage() => Nav.NavigateTo(Nav.Uri, forceLoad: true);
+}

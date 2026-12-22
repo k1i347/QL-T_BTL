@@ -1,0 +1,490 @@
+@page "/catalog"
+@attribute [Authorize(Roles = "Admin")]
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuTienTrinhVaKhaThi DichVuTienTrinh
+@inject DialogService Dialogs
+@inject NotificationService ThongBaoRadzen
+
+<PageTitle>Quản lý Danh mục</PageTitle>
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
+    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Quản lý danh mục dùng chung" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
+    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.45rem" Wrap="FlexWrap.Wrap">
+        <RadzenButton Text="Nhập Excel / CSV" Icon="upload_file" ButtonStyle="ButtonStyle.Light" Click="MoHopThoaiNhapHangLoatAsync" />
+        @if (_tabDangChon == 6)
+        {
+            <RadzenButton Text="Tạo năm học từ năm cũ" Icon="content_copy" ButtonStyle="ButtonStyle.Success" Click="MoHopThoaiChuyenTiepNamHocAsync" />
+        }
+        <RadzenButton Text="Thêm mới" Icon="add" ButtonStyle="ButtonStyle.Primary" Click="MoHopThoaiThemMoiAsync" />
+    </RadzenStack>
+</RadzenStack>
+
+@if (!string.IsNullOrEmpty(_thongBaoTrangThai))
+{
+    <RadzenAlert AlertStyle="@(_thaoTacThanhCong ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => _thongBaoTrangThai = string.Empty" Shade="Shade.Lighter" class="rz-mb-3">@_thongBaoTrangThai</RadzenAlert>
+}
+
+<RadzenTabs SelectedIndex="@(_tabDangChon - 1)" Change="@(idx => { _tabDangChon = idx + 1; _tuKhoaTimKiem = string.Empty; })" class="rz-mb-3">
+    <Tabs>
+        <RadzenTabsItem Text="@($"Lớp học ({_danhSachLop.Count})")" />
+        <RadzenTabsItem Text="@($"Giáo viên ({_danhSachGiaoVien.Count})")" />
+        <RadzenTabsItem Text="@($"Môn học ({_danhSachMonHoc.Count})")" />
+        <RadzenTabsItem Text="@($"Phòng học ({_danhSachPhongHoc.Count})")" />
+        <RadzenTabsItem Text="@($"Khoa / Đơn vị ({_danhSachKhoa.Count})")" />
+        <RadzenTabsItem Text="@($"Năm học ({_danhSachNamHoc.Count})")" />
+    </Tabs>
+</RadzenTabs>
+
+<RadzenCard Variant="Variant.Outlined">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem" class="rz-mb-3">
+        <RadzenTextBox @bind-Value="_tuKhoaTimKiem" Placeholder="Tìm kiếm theo mã hoặc tên..." Style="width:320px; max-width:100%;" />
+        <RadzenText TextStyle="TextStyle.Caption" Style="margin:0;">Tổng số: <b>@TongSoBanGhiTabHienTai</b> bản ghi</RadzenText>
+    </RadzenStack>
+
+    @if (_tabDangChon == 1)
+    {
+        <RadzenDataGrid TItem="ClassGroup" Data="@(LocTheoTuKhoa(_danhSachLop, x => $"{x.Code} {x.Name} {x.MajorName} {x.CohortName} {x.Department?.Name}").ToList())" AllowPaging="true" PageSize="12" AllowSorting="true" Density="Density.Compact" EmptyText="Chưa có dữ liệu lớp học.">
+            <Columns>
+                <RadzenDataGridColumn TItem="ClassGroup" Property="Code" Title="Mã lớp" Width="125px"><Template Context="lop"><b>@lop.Code</b></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="ClassGroup" Property="Name" Title="Tên lớp" />
+                <RadzenDataGridColumn TItem="ClassGroup" Property="ClassType" Title="Loại lớp" Width="115px"><Template Context="lop"><RadzenBadge BadgeStyle="@(lop.ClassType == ClassType.Thuong ? BadgeStyle.Light : BadgeStyle.Success)" Text="@lop.ClassType.ToLabel()" /></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="ClassGroup" Property="MajorName" Title="Chuyên ngành"><Template Context="lop"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@lop.MajorCode" /> @lop.MajorName</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="ClassGroup" Property="CohortName" Title="Khóa" Width="110px"><Template Context="lop">@lop.CohortName (@lop.CohortYear)</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="ClassGroup" Property="StudentCount" Title="Sĩ số" Width="85px"><Template Context="lop">@lop.StudentCount HV</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="ClassGroup" Title="Khoa / Đơn vị"><Template Context="lop">@lop.Department?.Name</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="ClassGroup" Title="Thao tác" Width="125px" Sortable="false">
+                    <Template Context="lop">
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                            <RadzenButton Text="Sửa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="() => MoHopThoaiLopAsync(lop)" />
+                            <RadzenButton Text="Xóa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="() => XoaVoiXacNhanAsync(lop.Code, () => DichVuDanhMuc.XoaLopHocAsync(lop.Id))" />
+                        </RadzenStack>
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+
+        <RadzenCard Variant="Variant.Outlined" class="rz-mt-3">
+            <RadzenText TextStyle="TextStyle.Subtitle1" Text="Quan hệ Lớp học (Ghép lớp học chung / Tách nhóm thực hành)" class="rz-mb-2" Style="margin-top:0; font-weight:700;" />
+            <RadzenRow Gap="0.6rem" AlignItems="AlignItems.End" class="rz-mb-2">
+                <RadzenColumn Size="12" SizeMD="4"><RadzenFormField Text="Lớp cha / Lớp ghép" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_danhSachLop" TextProperty="Code" ValueProperty="Id" @bind-Value="_qhMoi.ParentClassId" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                <RadzenColumn Size="12" SizeMD="4"><RadzenFormField Text="Lớp con / Nhóm tách" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_danhSachLop" TextProperty="Code" ValueProperty="Id" @bind-Value="_qhMoi.ChildClassId" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                <RadzenColumn Size="8" SizeMD="2"><RadzenFormField Text="Kiểu quan hệ" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="ClassRelationType" Data="@RelationTypeOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="_qhMoi.RelationType" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                <RadzenColumn Size="4" SizeMD="2"><RadzenButton Text="Thêm" Icon="add" ButtonStyle="ButtonStyle.Primary" Style="width:100%;" Click="ThemQuanHeLopAsync" /></RadzenColumn>
+            </RadzenRow>
+            <RadzenDataGrid TItem="ClassRelation" Data="@_danhSachQuanHeLop" AllowPaging="true" PageSize="8" Density="Density.Compact" EmptyText="Chưa có quan hệ ghép/tách lớp.">
+                <Columns>
+                    <RadzenDataGridColumn TItem="ClassRelation" Title="Lớp cha"><Template Context="qh"><b>@qh.ParentClass?.Code</b></Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="ClassRelation" Title="Kiểu"><Template Context="qh"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@qh.RelationType.ToLabel()" /></Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="ClassRelation" Title="Lớp con"><Template Context="qh"><b>@qh.ChildClass?.Code</b></Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="ClassRelation" Title="Thao tác" Width="90px"><Template Context="qh"><RadzenButton Text="Xóa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="() => XoaQuanHeLopAsync(qh.Id)" /></Template></RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        </RadzenCard>
+    }
+    else if (_tabDangChon == 2)
+    {
+        <RadzenDataGrid TItem="Teacher" Data="@(LocTheoTuKhoa(_danhSachGiaoVien, x => $"{x.Code} {x.FullName} {x.Specialization} {x.Department?.Name}").ToList())" AllowPaging="true" PageSize="12" AllowSorting="true" Density="Density.Compact" EmptyText="Chưa có dữ liệu giảng viên.">
+            <Columns>
+                <RadzenDataGridColumn TItem="Teacher" Property="Code" Title="Mã GV" Width="100px"><Template Context="g"><b>@g.Code</b></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="Teacher" Property="FullName" Title="Họ và tên" />
+                <RadzenDataGridColumn TItem="Teacher" Title="Email / SĐT"><Template Context="g">@g.Email · @g.Phone</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="Teacher" Property="Specialization" Title="Chuyên môn" />
+                <RadzenDataGridColumn TItem="Teacher" Title="Đơn vị"><Template Context="g">@g.Department?.Name</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="Teacher" Title="Thao tác" Width="125px" Sortable="false">
+                    <Template Context="g">
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                            <RadzenButton Text="Sửa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="() => MoHopThoaiGiaoVienAsync(g)" />
+                            <RadzenButton Text="Xóa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="() => XoaVoiXacNhanAsync(g.FullName, () => DichVuDanhMuc.XoaGiaoVienAsync(g.Id))" />
+                        </RadzenStack>
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+    else if (_tabDangChon == 3)
+    {
+        <RadzenDataGrid TItem="Subject" Data="@(LocTheoTuKhoa(_danhSachMonHoc, x => $"{x.Code} {x.ShortCode} {x.Name}").ToList())" AllowPaging="true" PageSize="12" AllowSorting="true" Density="Density.Compact" EmptyText="Chưa có dữ liệu môn học.">
+            <Columns>
+                <RadzenDataGridColumn TItem="Subject" Property="Code" Title="Mã môn" Width="105px"><Template Context="m"><b>@m.Code</b></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="Subject" Property="ShortCode" Title="VT" Width="90px"><Template Context="m"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@m.ShortCode" /></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="Subject" Property="Name" Title="Tên môn học" />
+                <RadzenDataGridColumn TItem="Subject" Property="Credits" Title="TC" Width="60px" />
+                <RadzenDataGridColumn TItem="Subject" Property="DefaultTotalPeriods" Title="Tiết MĐ" Width="80px" />
+                <RadzenDataGridColumn TItem="Subject" Title="Phòng MĐ" Width="115px"><Template Context="m">@m.DefaultRoomType.ToLabel()</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="Subject" Title="Thi" Width="75px"><Template Context="m"><RadzenBadge BadgeStyle="@(m.HasFinalExam ? BadgeStyle.Warning : BadgeStyle.Light)" Text="@(m.HasFinalExam ? "Có" : "Không")" /></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="Subject" Title="Đơn vị"><Template Context="m">@m.Department?.Name</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="Subject" Title="Thao tác" Width="125px" Sortable="false">
+                    <Template Context="m">
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                            <RadzenButton Text="Sửa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="() => MoHopThoaiMonHocAsync(m)" />
+                            <RadzenButton Text="Xóa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="() => XoaVoiXacNhanAsync(m.ShortCode, () => DichVuDanhMuc.XoaMonHocAsync(m.Id))" />
+                        </RadzenStack>
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+    else if (_tabDangChon == 4)
+    {
+        <RadzenDataGrid TItem="Room" Data="@(LocTheoTuKhoa(_danhSachPhongHoc, x => $"{x.Code} {x.Name} {x.Building}").ToList())" AllowPaging="true" PageSize="12" AllowSorting="true" Density="Density.Compact" EmptyText="Chưa có dữ liệu phòng học.">
+            <Columns>
+                <RadzenDataGridColumn TItem="Room" Property="Code" Title="Mã phòng" Width="105px"><Template Context="p"><b>@p.Code</b></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="Room" Property="Name" Title="Tên phòng" />
+                <RadzenDataGridColumn TItem="Room" Property="Capacity" Title="Sức chứa" Width="100px"><Template Context="p">@p.Capacity chỗ</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="Room" Title="Loại phòng" Width="135px"><Template Context="p">@p.RoomType.ToLabel()</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="Room" Property="Building" Title="Tòa nhà" Width="115px" />
+                <RadzenDataGridColumn TItem="Room" Title="Trạng thái" Width="115px"><Template Context="p"><RadzenBadge BadgeStyle="@(p.IsAvailable ? BadgeStyle.Success : BadgeStyle.Warning)" Text="@(p.IsAvailable ? "Sẵn sàng" : "Bảo trì")" /></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="Room" Title="Thao tác" Width="125px" Sortable="false">
+                    <Template Context="p">
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                            <RadzenButton Text="Sửa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="() => MoHopThoaiPhongAsync(p)" />
+                            <RadzenButton Text="Xóa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="() => XoaVoiXacNhanAsync(p.Code, () => DichVuDanhMuc.XoaPhongHocAsync(p.Id))" />
+                        </RadzenStack>
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+    else if (_tabDangChon == 5)
+    {
+        <RadzenDataGrid TItem="Department" Data="@(LocTheoTuKhoa(_danhSachKhoa, x => $"{x.Code} {x.Name}").ToList())" AllowPaging="true" PageSize="12" AllowSorting="true" Density="Density.Compact" EmptyText="Chưa có dữ liệu Khoa / Đơn vị.">
+            <Columns>
+                <RadzenDataGridColumn TItem="Department" Property="Code" Title="Mã ĐV" Width="110px"><Template Context="k"><b>@k.Code</b></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="Department" Property="Name" Title="Tên khoa / đơn vị" />
+                <RadzenDataGridColumn TItem="Department" Property="Description" Title="Mô tả" />
+                <RadzenDataGridColumn TItem="Department" Title="Thao tác" Width="125px" Sortable="false">
+                    <Template Context="k">
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                            <RadzenButton Text="Sửa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="() => MoHopThoaiKhoaAsync(k)" />
+                            <RadzenButton Text="Xóa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="() => XoaVoiXacNhanAsync(k.Code, () => DichVuDanhMuc.XoaKhoaAsync(k.Id))" />
+                        </RadzenStack>
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+    else if (_tabDangChon == 6)
+    {
+        <RadzenDataGrid TItem="AcademicTerm" Data="@_danhSachNamHoc" AllowPaging="true" PageSize="12" AllowSorting="true" Density="Density.Compact" EmptyText="Chưa có năm học.">
+            <Columns>
+                <RadzenDataGridColumn TItem="AcademicTerm" Property="AcademicYear" Title="Năm học" Width="125px"><Template Context="n"><b>@n.AcademicYear</b></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="AcademicTerm" Property="Name" Title="Tên kỳ" />
+                <RadzenDataGridColumn TItem="AcademicTerm" Title="Từ ngày" Width="110px"><Template Context="n">@n.StartDate.ToString("dd/MM/yyyy")</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="AcademicTerm" Title="Đến ngày" Width="110px"><Template Context="n">@n.EndDate.ToString("dd/MM/yyyy")</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="AcademicTerm" Property="TotalWeeks" Title="Số tuần" Width="85px" />
+                <RadzenDataGridColumn TItem="AcademicTerm" Title="Trạng thái" Width="140px">
+                    <Template Context="n">
+                        @if (n.IsCurrent) { <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Hiện hành" /> }
+                        else { <RadzenButton Text="Đặt hiện hành" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="() => ThucHienAsync(DichVuDanhMuc.DatNamHocHienHanhAsync(n.Id))" /> }
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="AcademicTerm" Title="Thao tác" Width="125px" Sortable="false">
+                    <Template Context="n">
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem">
+                            <RadzenButton Text="Sửa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="() => MoHopThoaiNamHocAsync(n)" />
+                            <RadzenButton Text="Xóa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="() => XoaVoiXacNhanAsync(n.AcademicYear, () => DichVuDanhMuc.XoaNamHocAsync(n.Id))" />
+                        </RadzenStack>
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+</RadzenCard>
+
+@code {
+    private record EnumOpt<T>(T Value, string Label);
+    private record StrOpt(string Value, string Label);
+    private readonly List<EnumOpt<ClassType>> ClassTypeOptions = Enum.GetValues<ClassType>().Select(x => new EnumOpt<ClassType>(x, x.ToLabel())).ToList();
+    private readonly List<EnumOpt<ClassRelationType>> RelationTypeOptions = Enum.GetValues<ClassRelationType>().Select(x => new EnumOpt<ClassRelationType>(x, x.ToLabel())).ToList();
+    private readonly List<EnumOpt<RoomType>> RoomTypeOptions = Enum.GetValues<RoomType>().Select(x => new EnumOpt<RoomType>(x, x.ToLabel())).ToList();
+    private readonly List<StrOpt> ImportEntities = new()
+    {
+        new("classes", "Danh sách Lớp học"),
+        new("teachers", "Danh sách Giảng viên"),
+        new("rooms", "Danh sách Phòng học"),
+        new("curriculum", "Chương trình đào tạo"),
+        new("assignments", "Phân công giảng dạy")
+    };
+
+    private int _tabDangChon = 1;
+    private string _tuKhoaTimKiem = "", _thongBaoTrangThai = "";
+    private bool _thaoTacThanhCong;
+
+    private List<Department> _danhSachKhoa = new();
+    private List<AcademicTerm> _danhSachNamHoc = new();
+    private List<ClassGroup> _danhSachLop = new();
+    private List<Teacher> _danhSachGiaoVien = new();
+    private List<Subject> _danhSachMonHoc = new();
+    private List<Room> _danhSachPhongHoc = new();
+    private List<ClassRelation> _danhSachQuanHeLop = new();
+    private ClassRelation _qhMoi = new();
+
+    private int TongSoBanGhiTabHienTai => _tabDangChon switch
+    {
+        1 => _danhSachLop.Count, 2 => _danhSachGiaoVien.Count, 3 => _danhSachMonHoc.Count,
+        4 => _danhSachPhongHoc.Count, 5 => _danhSachKhoa.Count, _ => _danhSachNamHoc.Count
+    };
+
+    protected override async Task OnInitializedAsync() => await TaiTatCaDanhMucAsync();
+
+    private async Task TaiTatCaDanhMucAsync()
+    {
+        _danhSachKhoa = await DichVuDanhMuc.LayDanhSachKhoaAsync();
+        _danhSachNamHoc = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        _danhSachLop = await DichVuDanhMuc.LayDanhSachLopHocAsync();
+        _danhSachGiaoVien = await DichVuDanhMuc.LayDanhSachGiaoVienAsync();
+        _danhSachMonHoc = await DichVuDanhMuc.LayDanhSachMonHocAsync();
+        _danhSachPhongHoc = await DichVuDanhMuc.LayDanhSachPhongHocAsync();
+        _danhSachQuanHeLop = await DichVuTienTrinh.LayDanhSachQuanHeLopAsync();
+    }
+
+    private IEnumerable<T> LocTheoTuKhoa<T>(List<T> ds, Func<T, string> fn)
+        => string.IsNullOrWhiteSpace(_tuKhoaTimKiem) ? ds : ds.Where(x => fn(x).Contains(_tuKhoaTimKiem.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private async Task ThucHienAsync(Task<KetQuaXuLy> task)
+    {
+        var kq = await task;
+        _thaoTacThanhCong = kq.ThanhCong; _thongBaoTrangThai = kq.ThongBao;
+        ThongBaoRadzen.Notify(kq.ThanhCong ? NotificationSeverity.Success : NotificationSeverity.Error, kq.ThanhCong ? "Thành công" : "Thất bại", kq.ThongBao);
+        if (kq.ThanhCong) await TaiTatCaDanhMucAsync();
+    }
+
+    private async Task XoaVoiXacNhanAsync(string label, Func<Task<KetQuaXuLy>> action)
+    {
+        var ok = await Dialogs.Confirm($"Xóa '{label}'?", "Xác nhận xóa", new ConfirmOptions { OkButtonText = "Xóa", CancelButtonText = "Hủy" });
+        if (ok == true) await ThucHienAsync(action());
+    }
+
+    private Task ThemQuanHeLopAsync() => ThucHienAsync(DichVuTienTrinh.LuuQuanHeLopAsync(_qhMoi));
+    private Task XoaQuanHeLopAsync(int id) => ThucHienAsync(DichVuTienTrinh.XoaQuanHeLopAsync(id));
+
+    private Task MoHopThoaiThemMoiAsync() => _tabDangChon switch
+    {
+        1 => MoHopThoaiLopAsync(null),
+        2 => MoHopThoaiGiaoVienAsync(null),
+        3 => MoHopThoaiMonHocAsync(null),
+        4 => MoHopThoaiPhongAsync(null),
+        5 => MoHopThoaiKhoaAsync(null),
+        _ => MoHopThoaiNamHocAsync(null)
+    };
+
+    private async Task MoHopThoaiLopAsync(ClassGroup? src)
+    {
+        var item = src is null
+            ? new ClassGroup { DepartmentId = _danhSachKhoa.FirstOrDefault()?.Id ?? 0, StudentCount = 45, CohortYear = 2026, CohortName = "D56", MajorCode = "ANM", MajorName = "An ninh mạng" }
+            : new ClassGroup { Id = src.Id, Code = src.Code, Name = src.Name, StudentCount = src.StudentCount, CohortYear = src.CohortYear, CohortName = src.CohortName, MajorCode = src.MajorCode, MajorName = src.MajorName, DepartmentId = src.DepartmentId, ClassType = src.ClassType, ParentClassId = src.ParentClassId, Notes = src.Notes };
+
+        var ok = await Dialogs.OpenAsync(item.Id == 0 ? "Thêm lớp học" : $"Sửa lớp {item.Code}",
+            ds => @<RadzenStack Gap="0.75rem">
+                <RadzenRow Gap="0.6rem">
+                    <RadzenColumn Size="6"><RadzenFormField Text="Mã lớp *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.Code" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Khóa" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.CohortName" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12"><RadzenFormField Text="Tên lớp *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.Name" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Mã CN" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.MajorCode" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Sĩ số *" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="500" @bind-Value="item.StudentCount" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12"><RadzenFormField Text="Tên chuyên ngành" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.MajorName" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Loại lớp" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="ClassType" Data="@ClassTypeOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="item.ClassType" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Khoa" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_danhSachKhoa" TextProperty="Name" ValueProperty="Id" @bind-Value="item.DepartmentId" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                </RadzenRow>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Hủy" ButtonStyle="ButtonStyle.Light" Click="() => ds.Close(false)" />
+                    <RadzenButton Text="Lưu" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="() => ds.Close(true)" />
+                </RadzenStack>
+            </RadzenStack>, new DialogOptions { Width = "600px" });
+        if (ok is true) await ThucHienAsync(DichVuDanhMuc.LuuLopHocAsync(item));
+    }
+
+    private async Task MoHopThoaiGiaoVienAsync(Teacher? src)
+    {
+        var item = src is null
+            ? new Teacher { DepartmentId = _danhSachKhoa.FirstOrDefault()?.Id ?? 0 }
+            : new Teacher { Id = src.Id, Code = src.Code, FullName = src.FullName, Email = src.Email, Phone = src.Phone, Specialization = src.Specialization, DepartmentId = src.DepartmentId };
+        var ok = await Dialogs.OpenAsync(item.Id == 0 ? "Thêm giảng viên" : $"Sửa GV {item.Code}",
+            ds => @<RadzenStack Gap="0.75rem">
+                <RadzenRow Gap="0.6rem">
+                    <RadzenColumn Size="6"><RadzenFormField Text="Mã GV *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.Code" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Khoa" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_danhSachKhoa" TextProperty="Name" ValueProperty="Id" @bind-Value="item.DepartmentId" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12"><RadzenFormField Text="Họ và tên *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.FullName" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Email" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.Email" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="SĐT" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.Phone" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12"><RadzenFormField Text="Chuyên môn" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.Specialization" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                </RadzenRow>
+                @if (item.Id == 0) { <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">Hệ thống tự cấp tài khoản GV theo mã GV (yêu cầu đổi mật khẩu lần đầu).</RadzenAlert> }
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Hủy" ButtonStyle="ButtonStyle.Light" Click="() => ds.Close(false)" />
+                    <RadzenButton Text="Lưu" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="() => ds.Close(true)" />
+                </RadzenStack>
+            </RadzenStack>, new DialogOptions { Width = "580px" });
+        if (ok is true) await ThucHienAsync(DichVuDanhMuc.LuuGiaoVienAsync(item));
+    }
+
+    private async Task MoHopThoaiMonHocAsync(Subject? src)
+    {
+        var item = src is null
+            ? new Subject { DepartmentId = _danhSachKhoa.FirstOrDefault()?.Id ?? 0, Credits = 2, DefaultTotalPeriods = 42, DefaultRoomType = RoomType.LyThuyet, HasFinalExam = true, ExamDurationPeriods = 2 }
+            : new Subject { Id = src.Id, Code = src.Code, ShortCode = src.ShortCode, Name = src.Name, Credits = src.Credits, DefaultTotalPeriods = src.DefaultTotalPeriods, DefaultRoomType = src.DefaultRoomType, HasFinalExam = src.HasFinalExam, ExamDurationPeriods = src.ExamDurationPeriods, ExamFormat = src.ExamFormat, PrerequisiteSubjectId = src.PrerequisiteSubjectId, DepartmentId = src.DepartmentId };
+        var ok = await Dialogs.OpenAsync(item.Id == 0 ? "Thêm môn học" : $"Sửa môn {item.ShortCode}",
+            ds => @<RadzenStack Gap="0.75rem">
+                <RadzenRow Gap="0.6rem">
+                    <RadzenColumn Size="6"><RadzenFormField Text="Mã môn *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.Code" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Viết tắt *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.ShortCode" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12"><RadzenFormField Text="Tên môn học *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.Name" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="4"><RadzenFormField Text="Số tín chỉ" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="15" @bind-Value="item.Credits" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="4"><RadzenFormField Text="Tổng tiết MĐ" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="300" @bind-Value="item.DefaultTotalPeriods" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="4"><RadzenFormField Text="Số tiết thi" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="8" @bind-Value="item.ExamDurationPeriods" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Loại phòng mặc định" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="RoomType" Data="@RoomTypeOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="item.DefaultRoomType" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Hình thức thi" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.ExamFormat" Placeholder="Tự luận / Thực hành..." Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Khoa phụ trách" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_danhSachKhoa" TextProperty="Name" ValueProperty="Id" @bind-Value="item.DepartmentId" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Môn tiên quyết" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int?" Data="@(_danhSachMonHoc.Where(m => m.Id != item.Id).ToList())" TextProperty="ShortCode" ValueProperty="Id" @bind-Value="item.PrerequisiteSubjectId" AllowClear="true" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12">
+                        <RadzenCheckBox TValue="bool" @bind-Value="item.HasFinalExam" Name="chkExam" />
+                        <RadzenLabel Text=" Có thi kết thúc học phần" Component="chkExam" class="rz-ml-2" />
+                    </RadzenColumn>
+                </RadzenRow>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Hủy" ButtonStyle="ButtonStyle.Light" Click="() => ds.Close(false)" />
+                    <RadzenButton Text="Lưu" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="() => ds.Close(true)" />
+                </RadzenStack>
+            </RadzenStack>, new DialogOptions { Width = "640px" });
+        if (ok is true) await ThucHienAsync(DichVuDanhMuc.LuuMonHocAsync(item));
+    }
+
+    private async Task MoHopThoaiPhongAsync(Room? src)
+    {
+        var item = src is null ? new Room { IsAvailable = true, Capacity = 55 } : new Room { Id = src.Id, Code = src.Code, Name = src.Name, Capacity = src.Capacity, RoomType = src.RoomType, Building = src.Building, IsAvailable = src.IsAvailable };
+        var ok = await Dialogs.OpenAsync(item.Id == 0 ? "Thêm phòng học" : $"Sửa phòng {item.Code}",
+            ds => @<RadzenStack Gap="0.75rem">
+                <RadzenRow Gap="0.6rem">
+                    <RadzenColumn Size="6"><RadzenFormField Text="Mã phòng *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.Code" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Tòa nhà" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.Building" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12"><RadzenFormField Text="Tên phòng *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.Name" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Sức chứa" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="1000" @bind-Value="item.Capacity" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Loại phòng" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="RoomType" Data="@RoomTypeOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="item.RoomType" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12"><RadzenCheckBox TValue="bool" @bind-Value="item.IsAvailable" Name="chkAvail" /><RadzenLabel Text=" Sẵn sàng sử dụng" Component="chkAvail" class="rz-ml-2" /></RadzenColumn>
+                </RadzenRow>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Hủy" ButtonStyle="ButtonStyle.Light" Click="() => ds.Close(false)" />
+                    <RadzenButton Text="Lưu" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="() => ds.Close(true)" />
+                </RadzenStack>
+            </RadzenStack>, new DialogOptions { Width = "560px" });
+        if (ok is true) await ThucHienAsync(DichVuDanhMuc.LuuPhongHocAsync(item));
+    }
+
+    private async Task MoHopThoaiKhoaAsync(Department? src)
+    {
+        var item = src is null ? new Department() : new Department { Id = src.Id, Code = src.Code, Name = src.Name, Description = src.Description };
+        var ok = await Dialogs.OpenAsync(item.Id == 0 ? "Thêm Khoa / Đơn vị" : $"Sửa đơn vị {item.Code}",
+            ds => @<RadzenStack Gap="0.75rem">
+                <RadzenRow Gap="0.6rem">
+                    <RadzenColumn Size="5"><RadzenFormField Text="Mã đơn vị *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.Code" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="7"><RadzenFormField Text="Tên đơn vị *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.Name" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12"><RadzenFormField Text="Mô tả" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextArea @bind-Value="item.Description" Rows="2" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                </RadzenRow>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Hủy" ButtonStyle="ButtonStyle.Light" Click="() => ds.Close(false)" />
+                    <RadzenButton Text="Lưu" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="() => ds.Close(true)" />
+                </RadzenStack>
+            </RadzenStack>, new DialogOptions { Width = "520px" });
+        if (ok is true) await ThucHienAsync(DichVuDanhMuc.LuuKhoaAsync(item));
+    }
+
+    private async Task MoHopThoaiNamHocAsync(AcademicTerm? src)
+    {
+        var firstMonday = HienThiNhanTiengViet.ThuHaiTuNgay(DateTime.Today);
+        var item = src is null ? new AcademicTerm { StartDate = firstMonday, EndDate = firstMonday.AddDays(52 * 7 - 1), TotalWeeks = 52 }
+            : new AcademicTerm { Id = src.Id, AcademicYear = src.AcademicYear, Name = src.Name, StartDate = src.StartDate, EndDate = src.EndDate, TotalWeeks = src.TotalWeeks, IsCurrent = src.IsCurrent };
+        var ok = await Dialogs.OpenAsync(item.Id == 0 ? "Thêm năm học" : $"Sửa năm học {item.AcademicYear}",
+            ds => @<RadzenStack Gap="0.75rem">
+                <RadzenRow Gap="0.6rem">
+                    <RadzenColumn Size="6"><RadzenFormField Text="Năm học *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.AcademicYear" Placeholder="2026-2027" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Tên kỳ *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.Name" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Từ ngày" Variant="Variant.Outlined" Style="width:100%;"><RadzenDatePicker TValue="DateTime" @bind-Value="item.StartDate" DateFormat="dd/MM/yyyy" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Đến ngày" Variant="Variant.Outlined" Style="width:100%;"><RadzenDatePicker TValue="DateTime" @bind-Value="item.EndDate" DateFormat="dd/MM/yyyy" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="Tổng số tuần" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="60" @bind-Value="item.TotalWeeks" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6" Style="display:flex; align-items:center;"><RadzenCheckBox TValue="bool" @bind-Value="item.IsCurrent" Name="chkCurTerm" /><RadzenLabel Text=" Năm hiện hành" Component="chkCurTerm" class="rz-ml-2" /></RadzenColumn>
+                </RadzenRow>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Hủy" ButtonStyle="ButtonStyle.Light" Click="() => ds.Close(false)" />
+                    <RadzenButton Text="Lưu" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="() => ds.Close(true)" />
+                </RadzenStack>
+            </RadzenStack>, new DialogOptions { Width = "560px" });
+        if (ok is true) await ThucHienAsync(DichVuDanhMuc.LuuNamHocAsync(item));
+    }
+
+    private async Task MoHopThoaiNhapHangLoatAsync()
+    {
+        string entity = _tabDangChon switch { 2 => "teachers", 4 => "rooms", _ => "classes" };
+        int termId = _danhSachNamHoc.FirstOrDefault(t => t.IsCurrent)?.Id ?? _danhSachNamHoc.FirstOrDefault()?.Id ?? 0;
+        string? fileDataUri = null, fileName = null, err = null;
+        DichVuQuanLyDanhMuc.KetQuaXemTruocNhap? preview = null;
+
+        byte[]? DecodeFile()
+        {
+            if (string.IsNullOrWhiteSpace(fileDataUri) || !fileDataUri.Contains(',')) return null;
+            return Convert.FromBase64String(fileDataUri[(fileDataUri.IndexOf(',') + 1)..]);
+        }
+
+        async Task PreviewAsync(DialogService ds)
+        {
+            var bytes = DecodeFile();
+            if (bytes is null) { err = "Vui lòng chọn tệp .csv hoặc .xlsx."; ds.Refresh(); return; }
+            err = null;
+            await using var ms = new MemoryStream(bytes);
+            preview = await DichVuDanhMuc.XemTruocNhapAsync(entity, termId, ms, fileName ?? "import.csv");
+            ds.Refresh();
+        }
+
+        var ok = await Dialogs.OpenAsync("Nhập dữ liệu hàng loạt (.xlsx / .csv)",
+            ds => @<RadzenStack Gap="0.75rem">
+                <RadzenRow Gap="0.6rem">
+                    <RadzenColumn Size="12" SizeSM="6"><RadzenFormField Text="Loại dữ liệu" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="string" Data="@ImportEntities" TextProperty="Label" ValueProperty="Value" @bind-Value="entity" Change="@(_ => { preview = null; err = null; ds.Refresh(); })" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12" SizeSM="6"><RadzenFormField Text="Năm học" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_danhSachNamHoc" TextProperty="TenHienThi" ValueProperty="Id" @bind-Value="termId" Change="@(_ => { preview = null; err = null; ds.Refresh(); })" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                </RadzenRow>
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem">
+                    <RadzenLink Path="@($"/api/catalog/import/template/{entity}")" Target="_blank" Text="⤓ Tải file mẫu (.csv)" Style="font-weight:600;" />
+                    <RadzenFileInput TValue="string" Accept=".csv,.xlsx" MaxFileSize="5242880" @bind-Value="fileDataUri" @bind-FileName="fileName" Change="@(_ => { preview = null; err = null; ds.Refresh(); })" ChooseText="Chọn tệp .csv / .xlsx" />
+                </RadzenStack>
+                @if (!string.IsNullOrEmpty(err)) { <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">@err</RadzenAlert> }
+                @if (preview is not null)
+                {
+                    <RadzenAlert AlertStyle="@(preview.HopLe ? AlertStyle.Success : AlertStyle.Warning)" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
+                        Tổng số: <b>@preview.TongDong</b> · Hợp lệ: <b>@preview.DongHopLe</b> · Lỗi: <b>@preview.DanhSachLoi.Count</b>
+                        @foreach (var e in preview.DanhSachLoi.Take(10)) { <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">• Dòng @e.Dong (@e.Truong): @e.ThongBao</RadzenText> }
+                    </RadzenAlert>
+                }
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Đóng" ButtonStyle="ButtonStyle.Light" Click="() => ds.Close(false)" />
+                    <RadzenButton Text="Kiểm tra & Xem trước" ButtonStyle="ButtonStyle.Light" Disabled="@(string.IsNullOrEmpty(fileDataUri))" Click="() => PreviewAsync(ds)" />
+                    <RadzenButton Text="Nhập dữ liệu" Icon="upload" ButtonStyle="ButtonStyle.Primary" Disabled="@(preview?.HopLe != true)" Click="() => ds.Close(true)" />
+                </RadzenStack>
+            </RadzenStack>, new DialogOptions { Width = "620px" });
+
+        if (ok is true)
+        {
+            var bytes = DecodeFile();
+            if (bytes is not null)
+            {
+                await using var ms = new MemoryStream(bytes);
+                await ThucHienAsync(DichVuDanhMuc.ThucHienNhapAsync(entity, termId, ms, fileName ?? "import.csv"));
+            }
+        }
+    }
+
+    private async Task MoHopThoaiChuyenTiepNamHocAsync()
+    {
+        if (_danhSachNamHoc.Count == 0)
+        {
+            ThongBaoRadzen.Notify(NotificationSeverity.Warning, "Cần có năm học nguồn để chuyển tiếp.");
+            return;
+        }
+        var created = await Dialogs.OpenAsync("Tạo năm học mới từ năm học cũ",
+            ds => @<ThietLapNam Terms="@_danhSachNamHoc" OnCreated="(AcademicTerm term) => ds.Close(term)" OnClose="() => ds.Close()" />,
+            new DialogOptions { Width = "650px" });
+        if (created is AcademicTerm term)
+        {
+            _thaoTacThanhCong = true;
+            _thongBaoTrangThai = $"Đã khởi tạo {term.TenHienThi}.";
+            await TaiTatCaDanhMucAsync();
+        }
+    }
+}

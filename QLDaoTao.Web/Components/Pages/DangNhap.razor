@@ -1,0 +1,132 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject IHostEnvironment Env
+
+<PageTitle>Đăng nhập - Hệ thống Quản lý Đào tạo</PageTitle>
+
+<RadzenLayout Style="min-height:100vh;">
+    <RadzenBody Style="display:flex; align-items:center; justify-content:center; padding:1.5rem; background:var(--rz-body-background-color);">
+        <RadzenStack Gap="1rem" Style="width:100%; max-width:960px;">
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-text-secondary-color);">Giao diện sáng / tối</RadzenText>
+                <RadzenAppearanceToggle LightTheme="software" DarkTheme="software-dark" Variant="Variant.Outlined" />
+            </RadzenStack>
+
+            <RadzenCard Variant="Variant.Outlined" Style="padding:0; overflow:hidden; border-radius:12px;">
+                <RadzenRow Gap="0">
+                    <RadzenColumn Size="12" SizeMD="6" Style="background:var(--surface-brand-panel); padding:2.25rem; display:flex; flex-direction:column; justify-content:space-between;">
+                        <RadzenStack Gap="1.25rem">
+                            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.85rem">
+                                <RadzenImage Path="/images/logo-hvannd.png" AlternateText="Logo Học viện An ninh nhân dân" Style="width:58px; height:58px; border-radius:50%; object-fit:cover; border:2px solid var(--surface-brand-accent); flex-shrink:0;" />
+                                <RadzenStack Gap="0.1rem">
+                                    <RadzenText TextStyle="TextStyle.Overline" class="rz-m-0" Style="color:var(--surface-brand-accent); letter-spacing:0.08em;">BỘ CÔNG AN</RadzenText>
+                                    <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-m-0" Style="color:var(--p-white); font-weight:700;">HỌC VIỆN AN NINH NHÂN DÂN</RadzenText>
+                                </RadzenStack>
+                            </RadzenStack>
+
+                            <RadzenStack Gap="0.5rem">
+                                <RadzenText TextStyle="TextStyle.H4" TagName="TagName.H1" class="rz-m-0" Style="color:var(--p-white); font-weight:800; line-height:1.25;">
+                                    Hệ thống Quản lý Đào tạo & Xếp Thời khóa biểu
+                                </RadzenText>
+                                <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0" Style="color:var(--p-slate-200);">
+                                    Điều phối kế hoạch đào tạo 52 tuần, xếp lịch tự động, quản lý phòng học và quy trình phê duyệt ký số tập trung.
+                                </RadzenText>
+                            </RadzenStack>
+
+                            <RadzenStack Gap="0.65rem">
+                                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.6rem">
+                                    <RadzenIcon Icon="calendar_month" Style="color:var(--surface-brand-accent);" />
+                                    <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0" Style="color:var(--p-white);">Ma trận lịch giảng dạy & thi kết thúc 52 tuần</RadzenText>
+                                </RadzenStack>
+                                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.6rem">
+                                    <RadzenIcon Icon="auto_awesome" Style="color:var(--surface-brand-accent);" />
+                                    <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0" Style="color:var(--p-white);">Tự động phát hiện xung đột & tối ưu hội trường</RadzenText>
+                                </RadzenStack>
+                                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.6rem">
+                                    <RadzenIcon Icon="verified_user" Style="color:var(--surface-brand-accent);" />
+                                    <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0" Style="color:var(--p-white);">Phân quyền 5 vai trò & phê duyệt 2 cấp</RadzenText>
+                                </RadzenStack>
+                            </RadzenStack>
+                        </RadzenStack>
+
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-mt-4 rz-mb-0" Style="color:var(--p-slate-300);">
+                            Phòng Quản lý đào tạo · Chuẩn .NET 8 / Radzen Blazor
+                        </RadzenText>
+                    </RadzenColumn>
+
+                    <RadzenColumn Size="12" SizeMD="6" Style="padding:2.25rem; background:var(--rz-base-background-color);">
+                        <RadzenStack Gap="1.15rem">
+                            <RadzenStack Gap="0.2rem">
+                                <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H2" Text="Đăng nhập" class="rz-m-0" Style="font-weight:800; color:var(--rz-primary-dark);" />
+                                <RadzenText TextStyle="TextStyle.Body2" Text="Nhập thông tin tài khoản để truy cập hệ thống" class="rz-m-0" Style="color:var(--rz-text-secondary-color);" />
+                            </RadzenStack>
+
+                            @if (!string.IsNullOrEmpty(ThongBaoLoi))
+                            {
+                                <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">@ThongBaoLoi</RadzenAlert>
+                            }
+
+                            <form method="post" action="/auth/login">
+                                <RadzenStack Gap="0.95rem">
+                                    <RadzenFormField Text="Tên đăng nhập" Variant="Variant.Outlined" Style="width:100%;">
+                                        <Start><RadzenIcon Icon="person" /></Start>
+                                        <ChildContent>
+                                            <RadzenTextBox Name="username" @bind-Value="_tenDangNhap" Placeholder="Nhập tên đăng nhập..." autocomplete="username" Style="width:100%;" />
+                                        </ChildContent>
+                                    </RadzenFormField>
+                                    <RadzenFormField Text="Mật khẩu" Variant="Variant.Outlined" Style="width:100%;">
+                                        <Start><RadzenIcon Icon="lock" /></Start>
+                                        <ChildContent>
+                                            <RadzenPassword Name="password" @bind-Value="_matKhau" Placeholder="Nhập mật khẩu..." autocomplete="current-password" Style="width:100%;" />
+                                        </ChildContent>
+                                    </RadzenFormField>
+                                    <RadzenButton ButtonType="ButtonType.Submit" Text="Đăng nhập hệ thống" Icon="login" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Large" Style="width:100%;" />
+                                </RadzenStack>
+                            </form>
+
+                            @if (Env.IsDevelopment())
+                            {
+                                <RadzenFieldset Text="Tài khoản mẫu (Dev · mật khẩu 123456)">
+                                    <RadzenRow Gap="0.4rem">
+                                        <RadzenColumn Size="6"><RadzenButton Variant="@(_tenDangNhap == "admin" ? Variant.Filled : Variant.Outlined)" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Style="width:100%;" Text="Quản trị (admin)" Click='() => DienTaiKhoanMau("admin")' /></RadzenColumn>
+                                        <RadzenColumn Size="6"><RadzenButton Variant="@(_tenDangNhap == "lanhdao" ? Variant.Filled : Variant.Outlined)" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Style="width:100%;" Text="Lãnh đạo (lanhdao)" Click='() => DienTaiKhoanMau("lanhdao")' /></RadzenColumn>
+                                        <RadzenColumn Size="6"><RadzenButton Variant="@(_tenDangNhap == "khoa_nv7" ? Variant.Filled : Variant.Outlined)" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Style="width:100%;" Text="Khoa (khoa_nv7)" Click='() => DienTaiKhoanMau("khoa_nv7")' /></RadzenColumn>
+                                        <RadzenColumn Size="6"><RadzenButton Variant="@(_tenDangNhap == "gv01" ? Variant.Filled : Variant.Outlined)" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Style="width:100%;" Text="GV (gv01–gv30)" Click='() => DienTaiKhoanMau("gv01")' /></RadzenColumn>
+                                        <RadzenColumn Size="12"><RadzenButton Variant="@(_tenDangNhap == "sv01" ? Variant.Filled : Variant.Outlined)" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Style="width:100%;" Text="Sinh viên (sv01–sv06)" Click='() => DienTaiKhoanMau("sv01")' /></RadzenColumn>
+                                    </RadzenRow>
+                                </RadzenFieldset>
+                            }
+                        </RadzenStack>
+                    </RadzenColumn>
+                </RadzenRow>
+            </RadzenCard>
+
+            <RadzenText TextStyle="TextStyle.Caption" TextAlign="TextAlign.Center" class="rz-m-0" Style="color:var(--rz-text-tertiary-color);">
+                © Học viện An ninh nhân dân · Hệ thống Quản lý Đào tạo & Xếp lịch học 52 tuần
+            </RadzenText>
+        </RadzenStack>
+    </RadzenBody>
+</RadzenLayout>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")]
+    public string? ThongBaoLoi { get; set; }
+
+    private string _tenDangNhap = "";
+    private string _matKhau = "";
+
+    protected override void OnInitialized()
+    {
+        if (Env.IsDevelopment())
+        {
+            _tenDangNhap = "admin";
+            _matKhau = "123456";
+        }
+    }
+
+    private void DienTaiKhoanMau(string tenDangNhapMau)
+    {
+        _tenDangNhap = tenDangNhapMau;
+        _matKhau = "123456";
+    }
+}

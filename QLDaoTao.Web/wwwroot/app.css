@@ -1,0 +1,563 @@
+/* =========================================================================
+   Hệ thống Quản lý Đào tạo & Xếp lịch 52 tuần — Học viện An ninh nhân dân
+   Design Tokens 3 tầng (Primitive → Semantic Light/Dark → Radzen --rz-*)
+   Thuần Radzen Blazor 8.7.6 (base theme: software / software-dark)
+   ========================================================================= */
+
+:root {
+    /* Tier 1 — Primitive */
+    --p-navy-950: #081326;
+    --p-navy-900: #0C1B33;
+    --p-navy-800: #143A66;
+    --p-navy-700: #1E4E8C;
+    --p-gold-700: #9A6F18;
+    --p-gold-600: #B47B17;
+    --p-gold-500: #C8962E;
+    --p-gold-400: #FBBF24;
+    --p-gold-200: #FDE68A;
+    --p-gold-50: #FBF6E9;
+
+    --p-slate-950: #0B1120;
+    --p-slate-900: #0F172A;
+    --p-slate-850: #111827;
+    --p-slate-800: #1E293B;
+    --p-slate-700: #334155;
+    --p-slate-600: #475569;
+    --p-slate-500: #64748B;
+    --p-slate-400: #94A3B8;
+    --p-slate-300: #CBD5E1;
+    --p-slate-250: #DCE3EC;
+    --p-slate-200: #E2E8F0;
+    --p-slate-150: #EEF2F6;
+    --p-slate-100: #F4F6F9;
+    --p-slate-50: #F8FAFC;
+    --p-white: #FFFFFF;
+
+    --p-blue-700: #1D4ED8;
+    --p-blue-400: #60A5FA;
+    --p-blue-100: #DBEAFE;
+    --p-blue-50: #EFF6FF;
+    --p-emerald-800: #157347;
+    --p-emerald-400: #34D399;
+    --p-emerald-50: #E7F5EE;
+    --p-amber-800: #92400E;
+    --p-amber-700: #B45309;
+    --p-amber-100: #FEF3C7;
+    --p-red-800: #7F1D1D;
+    --p-red-700: #B42318;
+    --p-red-400: #F87171;
+    --p-red-100: #FEE4E2;
+    --p-violet-600: #7C3AED;
+    --p-violet-100: #EDE9FE;
+
+    --hvannd-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+
+    /* Tier 2 & 3 — Semantic Light → Radzen Component Tokens */
+    --rz-primary: var(--p-navy-800);
+    --rz-primary-light: var(--p-navy-700);
+    --rz-primary-lighter: rgba(20, 58, 102, 0.12);
+    --rz-primary-dark: var(--p-navy-900);
+    --rz-primary-darker: var(--p-navy-950);
+    --rz-on-primary: var(--p-white);
+
+    --rz-secondary: var(--p-gold-600);
+    --rz-secondary-light: var(--p-gold-500);
+    --rz-secondary-lighter: var(--p-gold-50);
+    --rz-secondary-dark: var(--p-gold-700);
+
+    --rz-success: var(--p-emerald-800);
+    --rz-success-lighter: var(--p-emerald-50);
+    --rz-danger: var(--p-red-700);
+    --rz-danger-lighter: var(--p-red-100);
+    --rz-warning: var(--p-amber-700);
+    --rz-warning-lighter: var(--p-amber-100);
+    --rz-info: var(--p-blue-700);
+    --rz-info-lighter: var(--p-blue-50);
+    --rz-on-primary-lighter: var(--p-navy-900);
+    --rz-on-secondary-lighter: var(--p-amber-800);
+    --rz-on-success-lighter: #0F5132;
+    --rz-on-danger-lighter: var(--p-red-800);
+    --rz-on-warning-lighter: #78350F;
+    --rz-on-info-lighter: var(--p-navy-800);
+
+    --rz-body-background-color: var(--p-slate-100);
+    --rz-base-background-color: var(--p-white);
+    --rz-base-100: var(--p-slate-50);
+    --rz-base-200: var(--p-slate-150);
+    --rz-base-300: var(--p-slate-250);
+    --rz-border-color: var(--p-slate-250);
+    --rz-text-color: var(--p-slate-900);
+    --rz-text-secondary-color: var(--p-slate-700);
+    --rz-text-tertiary-color: var(--p-slate-600);
+    --rz-text-contrast-color: var(--p-white);
+
+    --rz-text-font-family: 'Be Vietnam Pro', 'Segoe UI', system-ui, sans-serif;
+    --rz-border-radius: 8px;
+
+    --rz-header-background-color: var(--p-white);
+    --rz-header-color: var(--p-slate-900);
+    --rz-sidebar-background-color: var(--p-navy-900);
+    --rz-sidebar-color: var(--p-slate-200);
+    --rz-panel-menu-background-color: var(--p-navy-900);
+    --rz-panel-menu-color: var(--p-slate-200);
+    --rz-panel-menu-item-background-color: transparent;
+    --rz-panel-menu-item-color: var(--p-slate-200);
+    --rz-panel-menu-item-active-background-color: rgba(200, 150, 46, 0.22);
+    --rz-panel-menu-item-active-color: var(--p-gold-200);
+    --rz-panel-menu-item-hover-background-color: rgba(255, 255, 255, 0.08);
+    --rz-panel-menu-item-hover-color: var(--p-white);
+    --rz-panel-menu-item-2nd-level-background-color: rgba(8, 19, 38, 0.55);
+    --rz-panel-menu-item-2nd-level-color: var(--p-slate-300);
+
+    --rz-grid-header-background-color: var(--p-slate-150);
+    --rz-grid-header-color: var(--p-navy-900);
+    --rz-grid-stripe-background-color: var(--p-slate-50);
+    --rz-grid-hover-background-color: var(--p-blue-50);
+
+    /* Semantic surface tokens for domain matrix & login */
+    --surface-brand-accent: var(--p-gold-200);
+    --surface-brand-panel: linear-gradient(155deg, var(--p-navy-950) 0%, var(--p-navy-800) 65%, var(--p-navy-700) 100%);
+    --surface-matrix-head: var(--p-slate-200);
+    --surface-matrix-border: var(--p-slate-400);
+    --surface-slot-bg: var(--p-blue-50);
+    --surface-slot-fg: var(--p-navy-900);
+    --surface-slot-exam-bg: var(--p-amber-100);
+    --surface-slot-exam-fg: var(--p-amber-800);
+    --surface-slot-target-bg: var(--p-blue-100);
+    --surface-slot-selected-bg: var(--p-violet-100);
+    --surface-slot-selected-fg: var(--p-violet-600);
+    --shadow-floating: 0 20px 50px rgba(8, 19, 38, 0.28);
+    --shadow-toast: 0 12px 32px rgba(8, 19, 38, 0.22);
+}
+
+/* Tier 2 & 3 — Semantic Dark when RadzenAppearanceToggle switches to *-dark theme */
+:root:has(link[href*="-dark"]) {
+    --rz-primary: var(--p-blue-400);
+    --rz-primary-light: #93C5FD;
+    --rz-primary-lighter: rgba(96, 165, 250, 0.18);
+    --rz-primary-dark: var(--p-slate-50);
+    --rz-primary-darker: var(--p-white);
+    --rz-on-primary: var(--p-slate-950);
+
+    --rz-secondary: var(--p-gold-400);
+    --rz-secondary-light: var(--p-gold-200);
+    --rz-secondary-lighter: rgba(251, 191, 36, 0.16);
+    --rz-secondary-dark: var(--p-gold-500);
+
+    --rz-success: var(--p-emerald-400);
+    --rz-success-lighter: rgba(52, 211, 153, 0.16);
+    --rz-danger: var(--p-red-400);
+    --rz-danger-lighter: rgba(248, 113, 113, 0.16);
+    --rz-warning: var(--p-gold-400);
+    --rz-warning-lighter: rgba(251, 191, 36, 0.16);
+    --rz-info: var(--p-blue-400);
+    --rz-info-lighter: #1E3A5F;
+    --rz-on-primary-lighter: #DBEAFE;
+    --rz-on-secondary: var(--p-slate-950);
+    --rz-on-secondary-lighter: var(--p-gold-200);
+    --rz-on-success: var(--p-slate-950);
+    --rz-on-success-lighter: #A7F3D0;
+    --rz-on-danger: var(--p-slate-950);
+    --rz-on-danger-lighter: #FECACA;
+    --rz-on-warning: var(--p-slate-950);
+    --rz-on-warning-dark: var(--p-slate-950);
+    --rz-on-warning-lighter: #FDE68A;
+    --rz-on-info: var(--p-slate-950);
+    --rz-on-info-lighter: #DBEAFE;
+
+    --rz-body-background-color: var(--p-slate-950);
+    --rz-base-background-color: var(--p-slate-850);
+    --rz-base-100: var(--p-slate-800);
+    --rz-base-200: var(--p-slate-800);
+    --rz-base-300: var(--p-slate-700);
+    --rz-border-color: var(--p-slate-700);
+    --rz-text-color: var(--p-slate-50);
+    --rz-text-secondary-color: var(--p-slate-300);
+    --rz-text-tertiary-color: var(--p-slate-400);
+
+    --rz-header-background-color: var(--p-slate-850);
+    --rz-header-color: var(--p-slate-50);
+    --rz-sidebar-background-color: var(--p-navy-950);
+    --rz-panel-menu-background-color: var(--p-navy-950);
+    --rz-grid-header-background-color: var(--p-slate-800);
+    --rz-grid-header-color: var(--p-slate-50);
+    --rz-grid-stripe-background-color: rgba(30, 41, 59, 0.5);
+    --rz-grid-hover-background-color: rgba(96, 165, 250, 0.14);
+
+    --surface-matrix-head: var(--p-slate-800);
+    --surface-matrix-border: var(--p-slate-700);
+    --surface-slot-bg: rgba(96, 165, 250, 0.16);
+    --surface-slot-fg: var(--p-slate-50);
+    --surface-slot-exam-bg: rgba(251, 191, 36, 0.22);
+    --surface-slot-exam-fg: var(--p-gold-200);
+    --surface-slot-target-bg: rgba(96, 165, 250, 0.28);
+    --surface-slot-selected-bg: rgba(124, 58, 237, 0.28);
+    --surface-slot-selected-fg: #DDD6FE;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+
+html, body {
+    margin: 0;
+    font-family: var(--rz-text-font-family);
+    background: var(--rz-body-background-color);
+    color: var(--rz-text-color);
+    -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+    outline: 2px solid var(--rz-primary);
+    outline-offset: 2px;
+}
+
+.mono {
+    font-family: var(--hvannd-mono);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ==================== 1. MA TRẬN LỊCH 52 TUẦN & HỘI TRƯỜNG (RadzenTable) ==================== */
+.matrix-scroll {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.rz-data-grid.annual-form-table,
+.annual-form-table.rz-datatable,
+.annual-form-table table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+    color: var(--rz-text-color);
+}
+
+.annual-form-table th,
+.annual-form-table td {
+    border: 1px solid var(--surface-matrix-border);
+    padding: 3px 4px;
+    text-align: center;
+    vertical-align: middle;
+}
+
+.annual-form-table thead th {
+    background: var(--surface-matrix-head);
+    color: var(--rz-grid-header-color);
+    font-weight: 700;
+}
+
+.annual-summary-table td {
+    font-size: 11px;
+    padding: 3px 6px;
+}
+
+.annual-cell-holiday {
+    background: var(--rz-warning-lighter);
+    color: var(--rz-warning);
+    font-weight: 600;
+}
+
+.annual-form-table td.dim { opacity: 0.3; }
+.annual-form-table td.target-cell { background: var(--surface-slot-target-bg); outline: 2px solid var(--rz-info); outline-offset: -2px; cursor: pointer; }
+.annual-form-table td.selected-cell { background: var(--surface-slot-selected-bg); outline: 2px solid var(--surface-slot-selected-fg); outline-offset: -2px; }
+.annual-form-table td.busy-conflict-cell { background: var(--rz-warning-lighter); }
+.annual-form-table td.can-confirm { cursor: pointer; outline: 2px dashed var(--rz-success); outline-offset: -2px; }
+
+.slot-chip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    width: 100%;
+    border: none;
+    border-radius: 4px;
+    background: var(--surface-slot-bg);
+    color: var(--surface-slot-fg);
+    font-size: 10px;
+    line-height: 1.25;
+    padding: 2px 3px;
+    margin: 1px 0;
+    text-align: center;
+    cursor: pointer;
+    font-family: inherit;
+    transition: opacity 150ms ease;
+}
+.slot-chip:hover { opacity: 0.88; }
+.slot-chip small { font-size: 9px; color: var(--rz-text-tertiary-color); }
+.slot-chip.slot-exam { background: var(--surface-slot-exam-bg); color: var(--surface-slot-exam-fg); font-weight: 600; }
+.slot-chip.slot-makeup { background: var(--rz-success-lighter); color: var(--rz-success); }
+.slot-chip.slot-removed { background: var(--rz-danger-lighter); color: var(--rz-danger); text-decoration: line-through; opacity: 0.72; }
+.slot-chip.slot-moved { background: var(--rz-success-lighter); color: var(--rz-success); font-weight: 600; }
+.slot-chip.slot-old-room { background: var(--rz-base-200); color: var(--rz-text-tertiary-color); text-decoration: line-through; }
+.slot-chip.slot-new-room { background: var(--surface-slot-target-bg); color: var(--rz-info); }
+.slot-chip.slot-problem { background: var(--rz-danger-lighter); color: var(--rz-danger); font-weight: 600; }
+.slot-chip.slot-busy-conflict { background: var(--surface-slot-exam-bg); color: var(--surface-slot-exam-fg); font-weight: 600; }
+
+.room-grid { min-width: 1050px; }
+.room-grid td { min-width: 44px; height: 38px; }
+.room-form-table table { min-width: 1050px; font-size: 11px; }
+.room-form-table th, .room-form-table td { border: 1px solid var(--surface-matrix-border); padding: 3px; text-align: center; }
+.room-form-table thead th { background: var(--surface-matrix-head); color: var(--rz-grid-header-color); }
+.rf-room { font-weight: 700; white-space: nowrap; }
+.rf-exam { color: var(--rz-danger); font-weight: 700; }
+
+/* ==================== 2. TRỢ LÝ AI DOCK ==================== */
+.ai-dock {
+    position: fixed;
+    right: 22px;
+    bottom: 22px;
+    z-index: 1300;
+    pointer-events: none;
+}
+
+.ai-panel {
+    width: min(440px, calc(100vw - 32px));
+    height: min(610px, calc(100vh - 104px));
+    display: flex;
+    flex-direction: column;
+    box-shadow: var(--shadow-floating);
+    border-radius: 14px;
+    overflow: hidden;
+    padding: 0;
+    background: var(--rz-base-background-color);
+    border: 1px solid var(--rz-base-300);
+    pointer-events: auto;
+}
+
+.ai-fab-btn {
+    position: relative;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    border: 2px solid var(--p-gold-400);
+    background: linear-gradient(145deg, var(--p-navy-700) 0%, var(--p-navy-950) 100%);
+    color: var(--p-white);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 10px 26px rgba(8, 19, 38, 0.34), 0 0 0 0 rgba(251, 191, 36, 0.35);
+    pointer-events: auto;
+    padding: 0;
+    transition: transform 180ms cubic-bezier(0.2, 0, 0, 1),
+                box-shadow 180ms cubic-bezier(0.2, 0, 0, 1),
+                border-color 180ms ease;
+    will-change: transform;
+}
+
+.ai-fab-btn:hover {
+    transform: translateY(-3px) scale(1.05);
+    box-shadow: 0 14px 30px rgba(8, 19, 38, 0.4), 0 0 0 5px rgba(251, 191, 36, 0.22);
+    border-color: var(--p-gold-200);
+}
+
+.ai-fab-btn:active {
+    transform: translateY(0) scale(0.94);
+}
+
+.ai-fab-btn.is-open {
+    background: var(--p-navy-900);
+    border-color: var(--p-slate-300);
+}
+
+@keyframes aiPulse {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.3); opacity: 0.72; }
+}
+
+.ai-fab-badge {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--p-gold-400);
+    border: 2px solid var(--p-navy-950);
+    animation: aiPulse 1.8s ease-in-out infinite;
+}
+
+.ai-panel-head {
+    background: var(--p-navy-900);
+    color: var(--p-white);
+    padding: 10px 14px;
+}
+
+.ai-panel-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+    background: var(--rz-base-100);
+}
+
+.ai-bubble {
+    padding: 8px 12px;
+    border-radius: 10px;
+    font-size: 13px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-width: 90%;
+}
+.ai-bubble.user { background: var(--rz-primary); color: var(--rz-on-primary); margin-left: auto; }
+.ai-bubble.assistant { background: var(--rz-base-background-color); border: 1px solid var(--rz-base-300); color: var(--rz-text-color); }
+
+.ai-coach-toast {
+    position: fixed;
+    right: 22px;
+    bottom: 90px;
+    z-index: 1290;
+    width: min(360px, calc(100vw - 32px));
+    box-shadow: var(--shadow-toast);
+    pointer-events: auto;
+}
+
+/* ==================== 3. MICRO-ANIMATIONS & INTERACTION ==================== */
+@keyframes pageFadeIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes panelFadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes dialogEnter {
+    from { opacity: 0; transform: translateY(10px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes toastEnter {
+    from { opacity: 0; transform: translateX(18px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes aiPanelEnter {
+    from { opacity: 0; transform: translateY(14px) scale(0.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.rz-body > :not(.ai-dock):not(.ai-coach-toast) {
+    animation: pageFadeIn 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.rz-button {
+    transition: transform 160ms cubic-bezier(0.2, 0, 0, 1),
+                box-shadow 160ms cubic-bezier(0.2, 0, 0, 1),
+                background-color 160ms cubic-bezier(0.2, 0, 0, 1),
+                border-color 160ms cubic-bezier(0.2, 0, 0, 1),
+                opacity 160ms cubic-bezier(0.2, 0, 0, 1);
+    will-change: transform;
+}
+
+.rz-button:not(:disabled):not(.rz-state-disabled):hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(8, 19, 38, 0.14);
+}
+
+.rz-button.rz-variant-text:not(:disabled):hover,
+.rz-button.rz-variant-flat:not(:disabled):hover {
+    box-shadow: none;
+}
+
+.rz-button:not(:disabled):not(.rz-state-disabled):active {
+    transform: translateY(0) scale(0.97);
+    box-shadow: 0 1px 4px rgba(8, 19, 38, 0.12);
+}
+
+.rz-button:disabled,
+.rz-button.rz-state-disabled {
+    opacity: 0.58;
+    cursor: not-allowed;
+}
+
+.rz-tabview-nav li {
+    transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+
+.rz-tabview-nav li a {
+    transition: color 160ms ease, background-color 160ms ease;
+}
+
+.rz-tabview-panel {
+    animation: panelFadeIn 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.rz-card {
+    transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+.rz-data-grid tbody tr {
+    transition: background-color 140ms ease;
+}
+
+.rz-badge {
+    transition: background-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+
+.rz-panel-menu .rz-navigation-item-wrapper {
+    transition: background-color 160ms ease, color 160ms ease, transform 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.rz-panel-menu .rz-navigation-item-wrapper:hover {
+    transform: translateX(2px);
+}
+
+.rz-dialog {
+    animation: dialogEnter 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.rz-notification-item {
+    animation: toastEnter 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.ai-panel {
+    animation: aiPanelEnter 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.ai-coach-toast {
+    animation: toastEnter 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.slot-chip {
+    transition: transform 150ms cubic-bezier(0.2, 0, 0, 1),
+                box-shadow 150ms cubic-bezier(0.2, 0, 0, 1),
+                opacity 150ms ease;
+}
+
+.slot-chip:hover {
+    opacity: 0.96;
+    transform: translateY(-1px);
+    box-shadow: 0 2px 6px rgba(8, 19, 38, 0.16);
+}
+
+.slot-chip:active {
+    transform: scale(0.97);
+}
+
+/* ==================== 4. ERROR UI & PRINT ==================== */
+#blazor-error-ui {
+    background: var(--rz-warning-lighter);
+    color: var(--rz-text-color);
+    bottom: 0;
+    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.14);
+    display: none;
+    left: 0;
+    padding: 10px 18px;
+    position: fixed;
+    width: 100%;
+    z-index: 2000;
+}
+#blazor-error-ui .dismiss { cursor: pointer; position: absolute; right: 16px; top: 10px; }
+
+@media print {
+    .rz-sidebar, .rz-header, .rz-footer, .ai-dock, .ai-coach-toast, .no-print {
+        display: none !important;
+    }
+    .rz-body { margin: 0 !important; padding: 0 !important; }
+    .annual-doc { border: none; padding: 0; }
+}

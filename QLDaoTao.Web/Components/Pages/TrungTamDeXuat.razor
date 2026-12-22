@@ -1,0 +1,698 @@
+@page "/requests"
+@page "/schedule-changes"
+@page "/room-bookings"
+@attribute [Authorize]
+@inject NavigationManager Nav
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuTraCuuVaBaoCao DichVuBaoCao
+@inject DichVuDoiLichVaMuonPhong DichVuOps
+@inject DichVuDaoTaoVaRangBuoc DichVuDaoTao
+@inject DialogService Dialogs
+@inject NotificationService ThongBaoRadzen
+
+<PageTitle>@(IsApproverOnly ? "Duyệt đổi lịch & mượn phòng (Cấp 2)" : "Xin đổi lịch & Mượn phòng (2 cấp)")</PageTitle>
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
+    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);">
+        @(IsApproverOnly
+            ? "Phê duyệt Đổi lịch & Mượn phòng (Cấp 2 — Phòng QLĐT)"
+            : "Trung tâm Đề xuất Đổi lịch học · Đổi lịch thi · Mượn phòng (2 cấp)")
+    </RadzenText>
+    <RadzenDropDown TValue="int" Data="@_terms" ValueProperty="Id" TextProperty="AcademicYear" @bind-Value="_termId" Change="@(_ => KhiDoiNamHocAsync())" Style="width:200px;">
+        <Template Context="nh">@nh.AcademicYear - @nh.Name</Template>
+    </RadzenDropDown>
+</RadzenStack>
+
+@if (!string.IsNullOrEmpty(_msg))
+{
+    <RadzenAlert AlertStyle="@(_ok ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => _msg = string.Empty" Shade="Shade.Lighter" class="rz-mb-3">@_msg</RadzenAlert>
+}
+
+@if (IsApproverOnly)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-3">
+        <b>Phân tách vai trò QLĐT:</b> Mục này dành để <b>phê duyệt Cấp 2</b> các phiếu từ Khoa / Giảng viên / Học viên.
+        @if (_role == UserRole.Admin)
+        {
+            <RadzenButton Text="Bước 6: Sửa lịch" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click='() => Nav.NavigateTo($"/timetable-manage?termId={_termId}")' class="rz-ml-2" />
+            <RadzenButton Text="Sửa phòng" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click='() => Nav.NavigateTo($"/room-manage?termId={_termId}")' class="rz-ml-1" />
+        }
+        else
+        {
+            <RadzenButton Text="Phê duyệt TKB" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click='() => Nav.NavigateTo($"/approvals?termId={_termId}")' class="rz-ml-2" />
+        }
+    </RadzenAlert>
+}
+else
+{
+    <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-3">
+        <b>Quy trình 2 cấp:</b> Học viên / GV gửi → <b>Khoa nguồn (và Khoa đích nếu đổi chéo khác khoa)</b> xác nhận C1 → <b>Phòng QLĐT</b> phê duyệt C2 & tự động phát hành bản sửa đổi.
+    </RadzenAlert>
+}
+
+<RadzenTabs SelectedIndex="@TabIndex" Change="@(idx => ChonTab(idx == 0 ? "study" : idx == 1 ? "exam" : "room"))" class="rz-mb-3">
+    <Tabs>
+        <RadzenTabsItem Text="@($"1. {(IsApproverOnly ? "Duyệt Đổi lịch học" : "Xin đổi lịch học")} ({StudyPendingCount})")" />
+        <RadzenTabsItem Text="@($"2. {(IsApproverOnly ? "Duyệt Đổi lịch thi" : "Xin đổi lịch thi")} ({ExamPendingCount})")" />
+        <RadzenTabsItem Text="@($"3. {(IsApproverOnly ? "Duyệt Mượn phòng" : "Đăng ký mượn phòng")} ({RoomPendingCount})")" />
+    </Tabs>
+</RadzenTabs>
+
+@if (_tab is "study" or "exam")
+{
+    bool isExamTab = _tab == "exam";
+
+    @if (!IsApproverOnly)
+    {
+        <RadzenCard Variant="Variant.Outlined" class="rz-mb-3">
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" class="rz-mb-2">
+                <RadzenText TextStyle="TextStyle.H6" Text="@(isExamTab ? "Gửi đề xuất đổi lịch thi kết thúc học phần" : "Gửi đề xuất đổi lịch giảng dạy / học tập")" Style="margin:0;" />
+                @if (_versionId <= 0) { <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="Chưa có TKB công bố chính thức" /> }
+            </RadzenStack>
+            @if (_versionId <= 0)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">Năm học này chưa có Thời khóa biểu chính thức được công bố để đề xuất đổi lịch.</RadzenAlert>
+            }
+            else
+            {
+                <RadzenRow Gap="0.6rem" class="rz-mb-2">
+                    <RadzenColumn Size="6" SizeMD="2">
+                        <RadzenFormField Text="Lọc tuần" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenDropDown TValue="int" Data="@WeekFilterOptions(isExamTab)" TextProperty="Label" ValueProperty="Value" @bind-Value="_filterWeek" @bind-Value:after="DatLaiCaGoc" Style="width:100%;" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                    <RadzenColumn Size="6" SizeMD="5">
+                        <RadzenFormField Text="Lọc môn học" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenDropDown TValue="int" Data="@SubjectFilterOptions(isExamTab)" TextProperty="Label" ValueProperty="Value" @bind-Value="_filterSubjectId" @bind-Value:after="DatLaiCaGoc" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Style="width:100%;" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="5">
+                        <RadzenFormField Text="Kiểu đổi lịch" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenDropDown TValue="ScheduleChangeType" Data="@ReqTypeOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="_reqType" Change="@KhiDoiKieuDoiAsync" Style="width:100%;" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeMD="6">
+                        <RadzenFormField Text="@($"{(isExamTab ? "Ca thi gốc" : "Buổi học gốc")} ({FilteredSourceSlots(isExamTab).Count()} phù hợp)")" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenDropDown TValue="int" Data="@SourceSlotOptions(isExamTab)" TextProperty="Label" ValueProperty="Value" Value="@_sourceSlotId" Change="@KhiChonBuoiGocAsync" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Style="width:100%;" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                    @if (_reqType == ScheduleChangeType.DoiCheoGiaoVien)
+                    {
+                        <RadzenColumn Size="12" SizeMD="6">
+                            <RadzenFormField Text="@($"Ứng viên đổi chéo ({SwapCandidateOptions(isExamTab).Count} ca khả dụng)")" Variant="Variant.Outlined" Style="width:100%;">
+                                <RadzenDropDown TValue="int" Data="@SwapCandidateOptions(isExamTab)" TextProperty="Label" ValueProperty="Value" @bind-Value="_targetSlotId" @bind-Value:after="XoaKiemTraDoiLich" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Style="width:100%;" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                    }
+                    else
+                    {
+                        <RadzenColumn Size="6" SizeMD="1">
+                            <RadzenFormField Text="Tuần" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="@(_terms.FirstOrDefault(t => t.Id == _termId)?.TotalWeeks ?? 52)" @bind-Value="_newWeek" @bind-Value:after="XoaKiemTraDoiLich" Style="width:100%;" /></RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn Size="6" SizeMD="2">
+                            <RadzenFormField Text="Thứ mới" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@DayOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="_newDay" @bind-Value:after="XoaKiemTraDoiLich" Style="width:100%;" /></RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn Size="6" SizeMD="1">
+                            <RadzenFormField Text="Tiết" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@PeriodOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="_newPeriod" @bind-Value:after="XoaKiemTraDoiLich" Style="width:100%;" /></RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn Size="6" SizeMD="2">
+                            <RadzenFormField Text="Phòng mới" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_rooms" ValueProperty="Id" TextProperty="Code" @bind-Value="_newRoomId" @bind-Value:after="XoaKiemTraDoiLich" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Style="width:100%;" /></RadzenFormField>
+                        </RadzenColumn>
+                    }
+                    <RadzenColumn Size="12">
+                        <RadzenFormField Text="Lý do đổi lịch" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenTextBox @bind-Value="_reason" Placeholder="Bận công tác đột xuất / Trùng lịch..." Style="width:100%;" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                </RadzenRow>
+
+                @if (_preview is not null)
+                {
+                    <RadzenAlert AlertStyle="@(_preview.CoXungDotCung ? AlertStyle.Danger : AlertStyle.Success)" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-2">
+                        @if (_preview.CoXungDotCung) { <b>Phát hiện xung đột:</b> @string.Join("; ", _preview.DanhSachXungDotCung.Select(x => x.MoTaChiTiet)) }
+                        else { <span>Hợp lệ — Không xung đột lớp, giảng viên/giám thị, phòng học hay ngày nghỉ!</span> }
+                    </RadzenAlert>
+                }
+
+                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                    <RadzenButton Text="Kiểm tra xung đột trước" Icon="rule" ButtonStyle="ButtonStyle.Light" Disabled="@(_busy || _sourceSlotId <= 0)" Click="KiemTraXungDotAsync" />
+                    <RadzenButton Text="Gửi đề xuất đổi lịch" Icon="send" ButtonStyle="ButtonStyle.Primary" Disabled="@(_busy || _sourceSlotId <= 0)" Click="GuiDeXuatAsync" />
+                </RadzenStack>
+            }
+        </RadzenCard>
+    }
+
+    <RadzenCard Variant="Variant.Outlined">
+        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap" Gap="0.5rem" class="rz-mb-2">
+            <RadzenText TextStyle="TextStyle.H6" Text="@($"Danh sách phiếu {(isExamTab ? "đổi lịch thi" : "đổi lịch học")} ({CurrentChangeItems(isExamTab).Count()})")" Style="margin:0;" />
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem">
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.3rem">
+                    <RadzenSwitch TValue="bool" @bind-Value="_onlyPending" Name="swPend" />
+                    <RadzenLabel Text="Chỉ chờ duyệt" Component="swPend" Style="font-size:0.85rem;" />
+                </RadzenStack>
+                @if (IsApproverOnly || _role == UserRole.Khoa)
+                {
+                    <RadzenDropDown TValue="string" Data="@ScopeOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="_scope" Change="@(_ => TaiDanhSachPhieuAsync())" Style="width:155px;" />
+                }
+            </RadzenStack>
+        </RadzenStack>
+
+        <RadzenDataGrid TItem="YeuCauDoiLichViewDto" Data="@CurrentChangeItems(isExamTab).ToList()" AllowPaging="true" PageSize="10" AllowSorting="true" Density="Density.Compact" EmptyText="Không có phiếu phù hợp.">
+            <Columns>
+                <RadzenDataGridColumn TItem="YeuCauDoiLichViewDto" Title="#" Width="60px"><Template Context="item">#@item.Request.Id</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="YeuCauDoiLichViewDto" Property="ClassCode" Title="Lớp / Môn" Width="160px"><Template Context="item"><b>@item.ClassCode</b><RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">@item.SubjectName</RadzenText></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="YeuCauDoiLichViewDto" Property="RequestedByName" Title="Người gửi" Width="140px"><Template Context="item"><b>@item.RequestedByName</b>@if (!string.IsNullOrEmpty(item.RequestedByRoleLabel)){<RadzenStack Orientation="Orientation.Horizontal" class="rz-mt-1"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@item.RequestedByRoleLabel" /></RadzenStack>}</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="YeuCauDoiLichViewDto" Title="Lịch cũ → Lịch mới" Width="205px">
+                    <Template Context="item">
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">@item.OldSlotLabel</RadzenText>
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="font-weight:700; color:var(--rz-primary);">→ @item.NewSlotLabel</RadzenText>
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="YeuCauDoiLichViewDto" Title="Lý do">
+                    <Template Context="item">
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">@item.Request.Reason</RadzenText>
+                        @if (!string.IsNullOrWhiteSpace(item.Request.RejectReason)) { <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-danger);">Từ chối: @item.Request.RejectReason</RadzenText> }
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="YeuCauDoiLichViewDto" Title="Cấp 1 (Khoa)" Width="185px">
+                    <Template Context="item">
+                        <RadzenBadge BadgeStyle="@StatusBadge(item.Request.SourceDeptStatus)" Text="@($"Nguồn ({item.SourceDeptName}): {item.Request.SourceDeptStatus.ToLabel()}")" />
+                        @if (item.Request.TargetDeptStatus != ApprovalStepStatus.NotRequired)
+                        {
+                            <RadzenStack Orientation="Orientation.Horizontal" class="rz-mt-1"><RadzenBadge BadgeStyle="@StatusBadge(item.Request.TargetDeptStatus)" Text="@($"Đích ({item.TargetDeptName}): {item.Request.TargetDeptStatus.ToLabel()}")" /></RadzenStack>
+                        }
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="YeuCauDoiLichViewDto" Title="Cấp 2 (QLĐT)" Width="120px"><Template Context="item"><RadzenBadge BadgeStyle="@StatusBadge(item.Request.TrainingDeptStatus)" Text="@item.Request.TrainingDeptStatus.ToLabel()" /></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="YeuCauDoiLichViewDto" Title="Phê duyệt" Width="200px" Sortable="false">
+                    <Template Context="item">
+                        @{ var r = item.Request; }
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" Wrap="FlexWrap.Wrap">
+                            @if (CanReviewDept(r))
+                            {
+                                <RadzenButton Text="Khoa duyệt" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Success" Disabled="_busy" Click="() => KhoaDuyetAsync(r.Id, true)" />
+                                <RadzenButton Text="Từ chối" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Disabled="_busy" Click="() => KhoaDuyetAsync(r.Id, false)" />
+                            }
+                            @if (CanApproveC2(r))
+                            {
+                                <RadzenButton Text="QLĐT duyệt" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Primary" Disabled="_busy" Click="() => DaoTaoDuyetAsync(r.Id, true)" />
+                                <RadzenButton Text="Từ chối" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Disabled="_busy" Click="() => DaoTaoDuyetAsync(r.Id, false)" />
+                            }
+                            @if (r.TrainingDeptStatus == ApprovalStepStatus.Pending && (_role == UserRole.Admin || r.RequestedByUserId == _userId))
+                            {
+                                <RadzenButton Text="Hủy" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Disabled="_busy" Click="() => XoaAsync(r.Id)" />
+                            }
+                        </RadzenStack>
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    </RadzenCard>
+}
+else
+{
+    @if (!IsApproverOnly)
+    {
+        <RadzenCard Variant="Variant.Outlined" class="rz-mb-3">
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" class="rz-mb-2">
+                <RadzenText TextStyle="TextStyle.H6" Text="1. Tìm phòng trống theo Tòa nhà & Đăng ký mượn phòng" Style="margin:0;" />
+                <RadzenButton Text="Kiểm tra phòng trống" Icon="search" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Click="TimPhongTrongAsync" />
+            </RadzenStack>
+            <RadzenRow Gap="0.6rem" class="rz-mb-3">
+                <RadzenColumn Size="6" SizeMD="2"><RadzenFormField Text="Từ ngày" Variant="Variant.Outlined" Style="width:100%;"><RadzenDatePicker TValue="DateTime" @bind-Value="_fromDate" @bind-Value:after="KhiDoiNgayBatDau" Min="@DateTime.Today" DateFormat="dd/MM/yyyy" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                <RadzenColumn Size="6" SizeMD="2"><RadzenFormField Text="Đến ngày" Variant="Variant.Outlined" Style="width:100%;"><RadzenDatePicker TValue="DateTime" @bind-Value="_toDate" @bind-Value:after="DatLaiTimPhong" Min="@_fromDate" DateFormat="dd/MM/yyyy" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                <RadzenColumn Size="4" SizeMD="1"><RadzenFormField Text="Từ tiết" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="@_maxPeriod" @bind-Value="_fromPeriod" @bind-Value:after="DatLaiTimPhong" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                <RadzenColumn Size="4" SizeMD="1"><RadzenFormField Text="Đến tiết" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="@_maxPeriod" @bind-Value="_toPeriod" @bind-Value:after="DatLaiTimPhong" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                <RadzenColumn Size="4" SizeMD="2"><RadzenFormField Text="Số người" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="500" @bind-Value="_attendeeCount" @bind-Value:after="DatLaiTimPhong" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                <RadzenColumn Size="6" SizeMD="2"><RadzenFormField Text="Lớp" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int?" Data="@_classes" TextProperty="Code" ValueProperty="Id" @bind-Value="_classId" AllowClear="true" Disabled="@(_role == UserRole.SinhVien)" Placeholder="-- Không --" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                <RadzenColumn Size="6" SizeMD="2"><RadzenFormField Text="Phòng chọn" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@(_availability.Where(x => x.ConTrong && x.DuSucChua).ToList())" TextProperty="Code" ValueProperty="RoomId" @bind-Value="_selectedRoomId" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                <RadzenColumn Size="12"><RadzenFormField Text="Lý do / Mục đích sử dụng phòng" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="_reasonRoom" Placeholder="Sinh hoạt chuyên đề, bồi dưỡng, họp giao ban..." Style="width:100%;" /></RadzenFormField></RadzenColumn>
+            </RadzenRow>
+
+            @if (_availability.Count > 0)
+            {
+                <RadzenRow Gap="0.6rem" class="rz-mb-3">
+                    @foreach (var bGroup in _availability.GroupBy(x => x.Building))
+                    {
+                        <RadzenColumn Size="12" SizeMD="6" SizeXL="4">
+                            <RadzenCard Variant="Variant.Outlined" Style="padding:0.65rem; height:100%;">
+                                <b>@bGroup.Key</b>
+                                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.3rem" Wrap="FlexWrap.Wrap" class="rz-mt-2">
+                                    @foreach (var rm in bGroup)
+                                    {
+                                        bool selectable = rm.ConTrong && rm.DuSucChua;
+                                        bool selected = _selectedRoomId == rm.RoomId;
+                                        <RadzenButton Text="@($"{rm.Code} ({rm.Capacity})")"
+                                                      Size="ButtonSize.ExtraSmall"
+                                                      ButtonStyle="@(selected ? ButtonStyle.Primary : selectable ? ButtonStyle.Success : (!rm.ConTrong ? ButtonStyle.Danger : ButtonStyle.Warning))"
+                                                      Disabled="@(!selectable)"
+                                                      title="@(rm.ConTrong ? (rm.DuSucChua ? "Phòng trống, bấm để chọn" : "Không đủ sức chứa") : rm.LyDoBan)"
+                                                      Click="() => _selectedRoomId = rm.RoomId" />
+                                    }
+                                </RadzenStack>
+                            </RadzenCard>
+                        </RadzenColumn>
+                    }
+                </RadzenRow>
+            }
+
+            @if (!string.IsNullOrEmpty(_roomSearchMessage))
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Info" AllowClose="false">@_roomSearchMessage</RadzenAlert>
+            }
+            <RadzenButton Text="Gửi phiếu đăng ký mượn phòng" Icon="send" ButtonStyle="ButtonStyle.Primary" Disabled="@(_busy || !_availability.Any(x => x.RoomId == _selectedRoomId && x.ConTrong && x.DuSucChua))" Click="GuiPhieuMuonAsync" />
+        </RadzenCard>
+    }
+
+    <RadzenCard Variant="Variant.Outlined">
+        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" class="rz-mb-2">
+            <RadzenText TextStyle="TextStyle.H6" Text="@($"Danh sách phiếu mượn phòng ({FilteredBookings.Count()})")" Style="margin:0;" />
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.3rem">
+                <RadzenSwitch TValue="bool" @bind-Value="_onlyPending" Name="swPendRm" />
+                <RadzenLabel Text="Chỉ chờ duyệt" Component="swPendRm" Style="font-size:0.85rem;" />
+            </RadzenStack>
+        </RadzenStack>
+        <RadzenDataGrid TItem="YeuCauMuonPhongViewDto" Data="@FilteredBookings.ToList()" AllowPaging="true" PageSize="10" AllowSorting="true" Density="Density.Compact" EmptyText="Chưa có phiếu mượn phòng nào.">
+            <Columns>
+                <RadzenDataGridColumn TItem="YeuCauMuonPhongViewDto" Title="#" Width="60px"><Template Context="b">#@b.Request.Id</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="YeuCauMuonPhongViewDto" Property="RoomCode" Title="Phòng / Tòa" Width="140px"><Template Context="b"><b>@b.RoomCode</b><RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-text-secondary-color);">@b.Building</RadzenText></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="YeuCauMuonPhongViewDto" Property="RequesterName" Title="Người mượn" Width="180px"><Template Context="b"><b>@b.RequesterName</b><RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-text-secondary-color);">@b.DepartmentName @(!string.IsNullOrEmpty(b.ClassCode) ? $"· {b.ClassCode}" : "")</RadzenText></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="YeuCauMuonPhongViewDto" Title="Thời gian" Width="180px"><Template Context="b"><RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">@b.Request.FromDate.ToString("dd/MM/yyyy") – @b.Request.ToDate.ToString("dd/MM/yyyy")<br />Tiết @b.Request.FromPeriod–@b.Request.ToPeriod (@b.Request.AttendeeCount người)</RadzenText></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="YeuCauMuonPhongViewDto" Title="Lý do">
+                    <Template Context="b">
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">@b.Request.Reason</RadzenText>
+                        @if (!string.IsNullOrWhiteSpace(b.LyDoKhongTheDuyet) && b.Request.TrainingStatus == ApprovalStepStatus.Pending)
+                        {
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-warning-dark); font-weight:600;">⚠ @b.LyDoKhongTheDuyet</RadzenText>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(b.Request.RejectReason)) { <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-danger);">Từ chối: @b.Request.RejectReason</RadzenText> }
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="YeuCauMuonPhongViewDto" Title="Cấp 1" Width="115px"><Template Context="b"><RadzenBadge BadgeStyle="@StatusBadge(b.Request.DeptStatus)" Text="@b.Request.DeptStatus.ToLabel()" /></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="YeuCauMuonPhongViewDto" Title="Cấp 2" Width="115px"><Template Context="b"><RadzenBadge BadgeStyle="@StatusBadge(b.Request.TrainingStatus)" Text="@b.Request.TrainingStatus.ToLabel()" /></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="YeuCauMuonPhongViewDto" Title="Thao tác" Width="205px" Sortable="false">
+                    <Template Context="b">
+                        @{ var r = b.Request; var biChan = !string.IsNullOrWhiteSpace(b.LyDoKhongTheDuyet) || r.FromDate.Date < DateTime.Today; }
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" Wrap="FlexWrap.Wrap">
+                            @if ((_role == UserRole.Admin || (_role == UserRole.Khoa && _myDeptId.HasValue && r.DepartmentId == _myDeptId.Value)) && r.DeptStatus == ApprovalStepStatus.Pending && r.TrainingStatus == ApprovalStepStatus.Pending)
+                            {
+                                <RadzenButton Text="Khoa duyệt" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Success" Disabled="@(_busy || biChan)" title="@(b.LyDoKhongTheDuyet ?? "")" Click="() => KhoaDuyetPhongAsync(r.Id, true)" />
+                                <RadzenButton Text="Từ chối" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Disabled="_busy" Click="() => KhoaDuyetPhongAsync(r.Id, false)" />
+                            }
+                            @if (IsApproverOnly && r.DeptStatus == ApprovalStepStatus.Approved && r.TrainingStatus == ApprovalStepStatus.Pending)
+                            {
+                                <RadzenButton Text="QLĐT duyệt" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Primary" Disabled="@(_busy || biChan)" title="@(b.LyDoKhongTheDuyet ?? "")" Click="() => DaoTaoDuyetPhongAsync(r.Id, true)" />
+                                <RadzenButton Text="Từ chối" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Disabled="_busy" Click="() => DaoTaoDuyetPhongAsync(r.Id, false)" />
+                            }
+                            @if (r.TrainingStatus == ApprovalStepStatus.Pending && (_role == UserRole.Admin || r.RequestedByUserId == _userId))
+                            {
+                                <RadzenButton Text="Hủy" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Disabled="_busy" Click="() => XoaPhongAsync(r.Id)" />
+                            }
+                        </RadzenStack>
+                    </Template>
+                </RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    </RadzenCard>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthTask { get; set; }
+    [SupplyParameterFromQuery(Name = "termId")] public int? QueryTermId { get; set; }
+    [SupplyParameterFromQuery(Name = "tab")] public string? QueryTab { get; set; }
+    [SupplyParameterFromQuery(Name = "slotId")] public int? QuerySlotId { get; set; }
+
+    private record IntOpt(int Value, string Label);
+    private record StrOpt(string Value, string Label);
+    private record TypeOpt(ScheduleChangeType Value, string Label);
+
+    private readonly List<TypeOpt> ReqTypeOptions = new()
+    {
+        new(ScheduleChangeType.DoiCaTrong, "Đổi sang ca trống mới"),
+        new(ScheduleChangeType.DoiCheoGiaoVien, "Đổi chéo giữa 2 ca")
+    };
+    private List<StrOpt> ScopeOptions => _role == UserRole.Khoa
+        ? new() { new("department", "Của Khoa"), new("personal", "Của tôi") }
+        : new() { new("all", "Toàn trường"), new("personal", "Của tôi") };
+
+    private int _userId, _termId, _versionId, _maxPeriod = 8;
+    private UserRole _role;
+    private int? _teacherId, _studentClassId, _myDeptId;
+    private bool _allowSunday, _onlyPending, _busy, _ok;
+    private string _scope = "all", _tab = "study", _msg = "", _reason = "", _reasonRoom = "";
+    private string? _lastQueryTab;
+    private int? _lastQuerySlotId;
+
+    private List<AcademicTerm> _terms = new();
+    private List<Room> _rooms = new();
+    private List<ClassGroup> _classes = new();
+    private List<ScheduleSlot> _allSlots = new();
+    private List<SwapCandidateDto> _swapCandidates = new();
+    private List<YeuCauDoiLichViewDto> _items = new();
+    private List<PhongTrongToaNhaDto> _availability = new();
+    private List<YeuCauMuonPhongViewDto> _bookings = new();
+
+    private int _filterWeek, _filterSubjectId, _sourceSlotId, _targetSlotId;
+    private ScheduleChangeType _reqType = ScheduleChangeType.DoiCaTrong;
+    private int _newWeek = 1, _newDay = 2, _newPeriod = 1, _newRoomId;
+    private BaoCaoXungDot? _preview;
+
+    private DateTime _fromDate = DateTime.Today;
+    private DateTime _toDate = DateTime.Today;
+    private int _fromPeriod = 1, _toPeriod = 4, _attendeeCount = 40, _selectedRoomId;
+    private int? _classId;
+    private int _roomSearchRevision;
+    private string _roomSearchMessage = "";
+
+    private bool IsApproverOnly => _role is UserRole.Admin or UserRole.LanhDao;
+    private int TabIndex => _tab == "study" ? 0 : _tab == "exam" ? 1 : 2;
+    private int StudyPendingCount => _items.Count(i => !i.IsExam && IsPendingForCurrentRole(i.Request));
+    private int ExamPendingCount => _items.Count(i => i.IsExam && IsPendingForCurrentRole(i.Request));
+    private int RoomPendingCount => _bookings.Count(b => IsPendingBookingForCurrentRole(b.Request));
+
+    private bool CanReviewDept(ScheduleChangeRequest r)
+    {
+        if (r.TrainingDeptStatus != ApprovalStepStatus.Pending) return false;
+        if (_role == UserRole.Admin)
+            return r.SourceDeptStatus == ApprovalStepStatus.Pending || r.TargetDeptStatus == ApprovalStepStatus.Pending;
+        if (_role == UserRole.Khoa && _myDeptId.HasValue)
+            return (r.SourceDepartmentId == _myDeptId.Value && r.SourceDeptStatus == ApprovalStepStatus.Pending)
+                || (r.TargetDepartmentId == _myDeptId.Value && r.TargetDeptStatus == ApprovalStepStatus.Pending);
+        return false;
+    }
+
+    private bool CanApproveC2(ScheduleChangeRequest r)
+        => IsApproverOnly
+        && r.TrainingDeptStatus == ApprovalStepStatus.Pending
+        && r.SourceDeptStatus == ApprovalStepStatus.Approved
+        && r.TargetDeptStatus is ApprovalStepStatus.Approved or ApprovalStepStatus.NotRequired;
+
+    private bool IsPendingForCurrentRole(ScheduleChangeRequest r)
+        => IsApproverOnly ? CanApproveC2(r) : (_role == UserRole.Khoa ? CanReviewDept(r) : r.TrainingDeptStatus == ApprovalStepStatus.Pending);
+
+    private bool IsPendingBookingForCurrentRole(RoomBookingRequest b)
+        => IsApproverOnly ? (b.TrainingStatus == ApprovalStepStatus.Pending && b.DeptStatus == ApprovalStepStatus.Approved)
+            : (b.TrainingStatus == ApprovalStepStatus.Pending && (_role != UserRole.Khoa || b.DeptStatus == ApprovalStepStatus.Pending));
+
+    private List<IntOpt> DayOptions => Enumerable.Range(2, _allowSunday ? 7 : 6).Select(d => new IntOpt(d, HienThiNhanTiengViet.LayTenThu(d))).ToList();
+    private List<IntOpt> PeriodOptions => Enumerable.Range(1, _maxPeriod).Select(p => new IntOpt(p, $"T{p}")).ToList();
+    private List<IntOpt> WeekFilterOptions(bool isExam) => new List<IntOpt> { new(0, "-- Tất cả tuần --") }.Concat(SourceSlotsBase(isExam).Select(s => s.WeekNumber).Distinct().OrderBy(w => w).Select(w => new IntOpt(w, $"Tuần {w}"))).ToList();
+    private List<IntOpt> SubjectFilterOptions(bool isExam) => new List<IntOpt> { new(0, "-- Tất cả môn --") }.Concat(SourceSlotsBase(isExam).Where(s => s.Subject != null).Select(s => s.Subject!).DistinctBy(s => s.Id).OrderBy(s => s.Name).Select(s => new IntOpt(s.Id, $"{s.ShortCode} — {s.Name}"))).ToList();
+    private List<IntOpt> SourceSlotOptions(bool isExam) => new List<IntOpt> { new(0, "-- Chọn ca gốc --") }.Concat(FilteredSourceSlots(isExam).Select(s => new IntOpt(s.Id, $"T{s.WeekNumber} · {HienThiNhanTiengViet.LayTenThu(s.DayOfWeek)} · T{s.StartPeriod}-{s.StartPeriod + s.PeriodCount - 1} · {s.ClassGroup?.Code} · {s.Subject?.ShortCode} · {s.Teacher?.FullName} · {s.Room?.Code}"))).ToList();
+    private List<IntOpt> SwapCandidateOptions(bool isExam) => new List<IntOpt> { new(0, "-- Chọn ca đổi chéo --") }.Concat(_swapCandidates.Where(x => x.SlotId != _sourceSlotId && x.IsExam == isExam).Select(x => new IntOpt(x.SlotId, string.IsNullOrWhiteSpace(x.Label) ? $"T{x.WeekNumber} · {HienThiNhanTiengViet.LayTenThu(x.DayOfWeek)} · T{x.StartPeriod}-{x.StartPeriod + x.PeriodCount - 1} · {x.ClassCode} · {x.SubjectShortCode} · {x.TeacherName} · {x.RoomCode}" : x.Label))).ToList();
+
+    private IEnumerable<ScheduleSlot> SourceSlotsBase(bool isExamTab)
+    {
+        IEnumerable<ScheduleSlot> q = _allSlots.Where(s => s.IsExam == isExamTab);
+        if (_role == UserRole.GiaoVien && _teacherId.HasValue) q = q.Where(s => s.TeacherId == _teacherId.Value || s.SecondProctorId == _teacherId.Value);
+        return q;
+    }
+
+    private IEnumerable<ScheduleSlot> FilteredSourceSlots(bool isExamTab)
+        => SourceSlotsBase(isExamTab).Where(s => (_filterWeek <= 0 || s.WeekNumber == _filterWeek) && (_filterSubjectId <= 0 || s.SubjectId == _filterSubjectId));
+    private IEnumerable<YeuCauDoiLichViewDto> CurrentChangeItems(bool isExamTab)
+        => _items.Where(i => i.IsExam == isExamTab && (!_onlyPending || IsPendingForCurrentRole(i.Request)));
+    private IEnumerable<YeuCauMuonPhongViewDto> FilteredBookings
+        => _bookings.Where(b => !_onlyPending || IsPendingBookingForCurrentRole(b.Request));
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (uid, role, _, tid, cid) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(AuthTask);
+        _userId = uid; _role = role; _teacherId = tid; _studentClassId = cid;
+        if (AuthTask is not null) _myDeptId = ThongTinNguoiDungHelper.LayMaKhoa((await AuthTask).User);
+        _onlyPending = IsApproverOnly;
+        _scope = role is UserRole.GiaoVien or UserRole.SinhVien ? "personal" : (role == UserRole.Khoa ? "department" : "all");
+        if (role == UserRole.SinhVien && cid.HasValue) _classId = cid.Value;
+
+        var path = Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0].Trim('/');
+        if (path.Equals("room-bookings", StringComparison.OrdinalIgnoreCase)) _tab = "room";
+
+        _terms = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        _rooms = await DichVuDanhMuc.LayDanhSachPhongHocAsync();
+        _classes = await DichVuDanhMuc.LayDanhSachLopHocAsync();
+        if (_role == UserRole.Khoa && _myDeptId.HasValue)
+            _classes = _classes.Where(c => c.DepartmentId == _myDeptId.Value).ToList();
+        _newRoomId = _rooms.FirstOrDefault()?.Id ?? 0;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var term = DichVuQuanLyDanhMuc.ChonNamHoc(_terms, QueryTermId);
+        if (term is null) return;
+        if (term.Id != _termId)
+        {
+            _termId = term.Id;
+            await KhiDoiNamHocAsync();
+        }
+        else if (QueryTab == _lastQueryTab && QuerySlotId == _lastQuerySlotId) return;
+        _lastQueryTab = QueryTab;
+        _lastQuerySlotId = QuerySlotId;
+
+        if (QueryTab is "study" or "exam" or "room") ChonTab(QueryTab);
+        if (QuerySlotId is > 0 && !IsApproverOnly)
+        {
+            var matched = _allSlots.FirstOrDefault(s => s.Id == QuerySlotId.Value);
+            if (matched is null)
+            {
+                DatLaiCaGoc();
+                _ok = false;
+                _msg = "Ca đã chọn không còn trong lịch của kỳ này. Vui lòng chọn lại ca gốc.";
+                return;
+            }
+            ChonTab(matched.IsExam ? "exam" : "study");
+            await KhiChonBuoiGocAsync(matched.Id);
+        }
+    }
+
+    private void ChonTab(string tab)
+    {
+        _tab = tab;
+        _preview = null;
+        _filterWeek = 0;
+        _filterSubjectId = 0;
+        if (tab is "study" or "exam" && _sourceSlotId > 0 && !SourceSlotsBase(tab == "exam").Any(s => s.Id == _sourceSlotId))
+        {
+            _sourceSlotId = 0;
+            _targetSlotId = 0;
+            _swapCandidates.Clear();
+        }
+    }
+
+    private async Task KhiChonBuoiGocAsync(object val)
+    {
+        _sourceSlotId = val is int id ? id : 0;
+        _preview = null;
+        _targetSlotId = 0;
+        _swapCandidates.Clear();
+        var matched = _allSlots.FirstOrDefault(s => s.Id == _sourceSlotId);
+        if (matched is not null)
+        {
+            _newWeek = matched.WeekNumber; _newDay = matched.DayOfWeek; _newPeriod = matched.StartPeriod; _newRoomId = matched.RoomId;
+        }
+        await TaiUngVienDoiCheoAsync();
+    }
+
+    private async Task KhiDoiKieuDoiAsync(object _)
+    {
+        _preview = null;
+        _targetSlotId = 0;
+        _swapCandidates.Clear();
+        await TaiUngVienDoiCheoAsync();
+    }
+
+    private async Task TaiUngVienDoiCheoAsync()
+    {
+        if (_reqType == ScheduleChangeType.DoiCheoGiaoVien && _sourceSlotId > 0)
+        {
+            var context = (_termId, _versionId, _sourceSlotId);
+            var candidates = await DichVuOps.LayUngVienDoiCheoAsync(context._termId, context._versionId, context._sourceSlotId);
+            if (context == (_termId, _versionId, _sourceSlotId) && _reqType == ScheduleChangeType.DoiCheoGiaoVien)
+                _swapCandidates = candidates;
+        }
+    }
+
+    private void XoaKiemTraDoiLich() => _preview = null;
+
+    private void DatLaiCaGoc()
+    {
+        _sourceSlotId = 0;
+        _targetSlotId = 0;
+        _swapCandidates.Clear();
+        _preview = null;
+    }
+
+    private async Task KhiDoiNamHocAsync()
+    {
+        DatLaiCaGoc();
+        _filterWeek = 0;
+        _filterSubjectId = 0;
+        var term = _terms.FirstOrDefault(t => t.Id == _termId);
+        if (term is not null)
+        {
+            _fromDate = term.StartDate.Date > DateTime.Today ? term.StartDate.Date : DateTime.Today;
+            _toDate = _fromDate;
+        }
+        DatLaiTimPhong();
+        await TaiDuLieuAsync();
+    }
+
+    private async Task TaiDuLieuAsync()
+    {
+        if (!IsApproverOnly)
+        {
+            var data = await DichVuBaoCao.LayDuLieuThoiKhoaBieuNamAsync(_termId, baoGomLichThi: true);
+            var versionId = data.PhienBanLich?.Id ?? 0;
+            if (_versionId != versionId) DatLaiCaGoc();
+            _versionId = versionId;
+            _allSlots = data.DanhSachBuoiHoc.Where(s => s.Status != SlotStatus.CancelledByEvent).ToList();
+            _allowSunday = data.CauHinhLich.AllowSunday;
+            _maxPeriod = Math.Max(1, data.CauHinhLich.MorningPeriods + data.CauHinhLich.AfternoonPeriods);
+            _fromPeriod = Math.Clamp(_fromPeriod, 1, _maxPeriod);
+            _toPeriod = Math.Clamp(_toPeriod, _fromPeriod, _maxPeriod);
+            await TimPhongTrongAsync();
+        }
+        await TaiDanhSachPhieuAsync();
+    }
+
+    private async Task TaiDanhSachPhieuAsync()
+    {
+        _items = await DichVuOps.LayDanhSachYeuCauDoiLichAsync(_termId, _scope);
+        _bookings = await DichVuOps.LayDanhSachMuonPhongAsync(_termId, _scope);
+    }
+
+    private void KhiDoiNgayBatDau()
+    {
+        if (_toDate < _fromDate) _toDate = _fromDate;
+        DatLaiTimPhong();
+    }
+
+    private void DatLaiTimPhong()
+    {
+        _roomSearchRevision++;
+        _availability.Clear();
+        _selectedRoomId = 0;
+        _roomSearchMessage = "Vui lòng kiểm tra phòng trống theo thông tin mới.";
+    }
+
+    private async Task TimPhongTrongAsync()
+    {
+        DatLaiTimPhong();
+        var revision = _roomSearchRevision;
+        _roomSearchMessage = "Đang kiểm tra phòng trống...";
+        var rooms = await DichVuOps.TimPhongTrongTheoToaNhaAsync(_termId, _fromDate, _toDate, _fromPeriod, _toPeriod, _attendeeCount);
+        if (revision != _roomSearchRevision) return;
+        _availability = rooms;
+        _roomSearchMessage = rooms.Any(r => r.ConTrong && r.DuSucChua) ? "" :
+            rooms.Count == 0 ? "Không lấy được danh sách phòng. Vui lòng kiểm tra năm học, ngày và khoảng tiết." :
+            "Không có phòng trống đủ sức chứa trong khoảng thời gian đã chọn.";
+    }
+
+    private TaoYeuCauDoiLichDto BuildDto() => new(
+        _termId, _versionId, _reqType, _sourceSlotId,
+        _reqType == ScheduleChangeType.DoiCheoGiaoVien && _targetSlotId > 0 ? _targetSlotId : null,
+        _newWeek, _newDay, _newPeriod, _newRoomId, _reason);
+
+    private async Task KiemTraXungDotAsync()
+    {
+        var dto = BuildDto();
+        var preview = await DichVuOps.KiemTraTruocDoiLichAsync(dto);
+        if (dto == BuildDto()) _preview = preview;
+    }
+
+    private async Task<string?> NhapLyDoTuChoiAsync(string title)
+    {
+        string reason = "";
+        var ok = await Dialogs.OpenAsync(title,
+            ds => @<RadzenStack Gap="0.75rem">
+                <RadzenFormField Text="Lý do từ chối *" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextArea @bind-Value="reason" Rows="3" Style="width:100%;" /></RadzenFormField>
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+                    <RadzenButton Text="Hủy" ButtonStyle="ButtonStyle.Light" Click="() => ds.Close(false)" />
+                    <RadzenButton Text="Xác nhận từ chối" ButtonStyle="ButtonStyle.Danger" Click="() => ds.Close(true)" />
+                </RadzenStack>
+            </RadzenStack>,
+            new DialogOptions { Width = "440px", CloseDialogOnOverlayClick = true });
+        return ok is true ? (string.IsNullOrWhiteSpace(reason) ? "Không đồng ý" : reason.Trim()) : null;
+    }
+
+    private void ThongBaoKetQua(KetQuaXuLy res, string tieuDe = "Xử lý đề xuất")
+    {
+        _ok = res.ThanhCong; _msg = res.ThongBao;
+        ThongBaoRadzen.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error, tieuDe, _msg);
+    }
+
+    private async Task GuiDeXuatAsync()
+    {
+        if (_busy) return; _busy = true;
+        try { var res = await DichVuOps.TaoYeuCauDoiLichAsync(BuildDto()); ThongBaoKetQua(res, "Đề xuất đổi lịch"); if (_ok) { _reason = ""; DatLaiCaGoc(); await TaiDuLieuAsync(); } }
+        finally { _busy = false; }
+    }
+
+    private async Task KhoaDuyetAsync(int id, bool ok)
+    {
+        string? reject = ok ? null : await NhapLyDoTuChoiAsync("Khoa từ chối đổi lịch");
+        if (!ok && reject is null) return;
+        _busy = true;
+        try { var res = await DichVuOps.KhoaDuyetDoiLichAsync(id, ok, reject); ThongBaoKetQua(res, "Khoa duyệt C1"); await TaiDanhSachPhieuAsync(); }
+        finally { _busy = false; }
+    }
+
+    private async Task DaoTaoDuyetAsync(int id, bool ok)
+    {
+        string? reject = ok ? null : await NhapLyDoTuChoiAsync("Phòng QLĐT từ chối đổi lịch");
+        if (!ok && reject is null) return;
+        _busy = true;
+        try { var res = await DichVuOps.DaoTaoDuyetDoiLichAsync(id, ok, reject); ThongBaoKetQua(res, "QLĐT duyệt C2"); await TaiDanhSachPhieuAsync(); }
+        finally { _busy = false; }
+    }
+
+    private async Task XoaAsync(int id)
+    {
+        var c = await Dialogs.Confirm("Hủy phiếu đề xuất này?", "Xác nhận", new ConfirmOptions { OkButtonText = "Hủy phiếu", CancelButtonText = "Đóng" });
+        if (c != true) return;
+        _busy = true;
+        try { var res = await DichVuOps.XoaYeuCauDoiLichAsync(id); ThongBaoKetQua(res, "Hủy phiếu"); if (_ok) await TaiDanhSachPhieuAsync(); }
+        finally { _busy = false; }
+    }
+
+    private async Task GuiPhieuMuonAsync()
+    {
+        if (_busy) return; _busy = true;
+        try { var res = await DichVuOps.TaoYeuCauMuonPhongAsync(new TaoYeuCauMuonPhongDto(_termId, _selectedRoomId, _classId, null, _fromDate, _toDate, _fromPeriod, _toPeriod, _attendeeCount, _reasonRoom)); ThongBaoKetQua(res, "Đăng ký mượn phòng"); if (_ok) { _reasonRoom = ""; await TaiDuLieuAsync(); } }
+        finally { _busy = false; }
+    }
+
+    private async Task KhoaDuyetPhongAsync(int id, bool ok)
+    {
+        string? reject = ok ? null : await NhapLyDoTuChoiAsync("Khoa từ chối mượn phòng");
+        if (!ok && reject is null) return;
+        _busy = true;
+        try { var res = await DichVuOps.KhoaDuyetMuonPhongAsync(id, ok, reject); ThongBaoKetQua(res, "Khoa duyệt C1"); await TaiDanhSachPhieuAsync(); }
+        finally { _busy = false; }
+    }
+
+    private async Task DaoTaoDuyetPhongAsync(int id, bool ok)
+    {
+        string? reject = ok ? null : await NhapLyDoTuChoiAsync("Phòng QLĐT từ chối mượn phòng");
+        if (!ok && reject is null) return;
+        _busy = true;
+        try { var res = await DichVuOps.DaoTaoDuyetMuonPhongAsync(id, ok, reject); ThongBaoKetQua(res, "QLĐT duyệt C2"); await TaiDanhSachPhieuAsync(); }
+        finally { _busy = false; }
+    }
+
+    private async Task XoaPhongAsync(int id)
+    {
+        var c = await Dialogs.Confirm("Hủy phiếu mượn phòng này?", "Xác nhận", new ConfirmOptions { OkButtonText = "Hủy phiếu", CancelButtonText = "Đóng" });
+        if (c != true) return;
+        _busy = true;
+        try { var res = await DichVuOps.XoaYeuCauMuonPhongAsync(id); ThongBaoKetQua(res, "Hủy phiếu"); if (_ok) await TaiDanhSachPhieuAsync(); }
+        finally { _busy = false; }
+    }
+
+    private static BadgeStyle StatusBadge(ApprovalStepStatus st) => st switch
+    {
+        ApprovalStepStatus.Approved => BadgeStyle.Success,
+        ApprovalStepStatus.Rejected => BadgeStyle.Danger,
+        ApprovalStepStatus.Pending => BadgeStyle.Warning,
+        _ => BadgeStyle.Info
+    };
+}

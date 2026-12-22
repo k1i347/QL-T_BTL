@@ -1,0 +1,343 @@
+@page "/year-plan"
+@attribute [Authorize(Roles = "Admin")]
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuDaoTaoVaRangBuoc DichVuDaoTao
+@inject DichVuTienTrinhVaKhaThi DichVuTienTrinh
+@inject NotificationService Notify
+@inject NavigationManager Nav
+
+<PageTitle>Phân năm & Ghép/Tách lớp</PageTitle>
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
+    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Bước 2: Phân năm, Ghép/Tách lớp & Cấu hình môn TKB" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+        <RadzenDropDown TValue="int" Data="@_terms" ValueProperty="Id" TextProperty="AcademicYear" @bind-Value="_termId" Change="@(_ => TaiDuLieuAsync())" Style="width:190px;">
+            <Template Context="nh">@nh.AcademicYear - @nh.Name</Template>
+        </RadzenDropDown>
+        <RadzenButton Text="Chốt CTK (Đào tạo)" Icon="lock" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click='() => Nav.NavigateTo("/training")' />
+        <RadzenButton Text="Kéo Phân năm từ CTK" Icon="refresh" ButtonStyle="ButtonStyle.Success" Click="KeoPhanNamAsync" IsBusy="_busy" />
+    </RadzenStack>
+</RadzenStack>
+
+@if (!string.IsNullOrEmpty(_msg))
+{
+    <RadzenAlert AlertStyle="@(_ok ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => _msg = string.Empty" Shade="Shade.Lighter" class="rz-mb-3">@_msg</RadzenAlert>
+}
+
+<ThanhQuyTrinhLich BuocHienTai="2" />
+
+<RadzenRow Gap="1rem" class="rz-mb-3">
+    <RadzenColumn Size="12" SizeLG="6">
+        <RadzenCard Variant="Variant.Outlined" Style="height:100%;">
+            <RadzenText TextStyle="TextStyle.H6" Text="Ghép lớp học chung (Triết, Ngoại ngữ, Quân sự...)" class="rz-mb-3" Style="margin-top:0;" />
+            <RadzenStack Gap="0.7rem">
+                <RadzenRow Gap="0.6rem">
+                    <RadzenColumn Size="12" SizeSM="5">
+                        <RadzenFormField Text="Mã lớp ghép" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenTextBox Value="@_mergeCode" ValueChanged="OnMergeCodeChanged" Placeholder="D56.B8_B10.CHUNG" Style="width:100%;" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeSM="7">
+                        <RadzenFormField Text="Tên lớp ghép" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenTextBox Value="@_mergeName" ValueChanged="OnMergeNameChanged" Placeholder="Lớp ghép B8 + B10" Style="width:100%;" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                    <RadzenColumn Size="12">
+                        <RadzenFormField Text="Các lớp con tham gia (≥ 2 lớp)" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenDropDown TValue="IEnumerable<int>" Data="@(_classes.Where(x => x.ClassType == ClassType.Thuong).ToList())" TextProperty="Code" ValueProperty="Id" Value="@_mergeClassIds" ValueChanged="OnMergeClassesChanged" Multiple="true" AllowClear="true" Chips="true" Style="width:100%;">
+                                <Template Context="c">@c.Code (@c.StudentCount HV)</Template>
+                            </RadzenDropDown>
+                        </RadzenFormField>
+                    </RadzenColumn>
+                    <RadzenColumn Size="12">
+                        <RadzenFormField Text="Các môn học chung cần gộp" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenDropDown TValue="IEnumerable<int>" Data="@_subjects" TextProperty="ShortCode" ValueProperty="Id" @bind-Value="_mergeSubjectIds" Multiple="true" AllowClear="true" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Chips="true" Style="width:100%;">
+                                <Template Context="s">@s.ShortCode - @s.Name</Template>
+                            </RadzenDropDown>
+                        </RadzenFormField>
+                    </RadzenColumn>
+                </RadzenRow>
+                <RadzenButton Text="Tạo lớp ghép & Gộp phân năm" Icon="merge" ButtonStyle="ButtonStyle.Primary" IsBusy="_busy" Click="ThucHienGhepLopAsync" Style="align-self:flex-start;" />
+            </RadzenStack>
+        </RadzenCard>
+    </RadzenColumn>
+
+    <RadzenColumn Size="12" SizeLG="6">
+        <RadzenCard Variant="Variant.Outlined" Style="height:100%;">
+            <RadzenText TextStyle="TextStyle.H6" Text="Tách lớp thực hành / Tin học / Ngoại ngữ" class="rz-mb-3" Style="margin-top:0;" />
+            <RadzenStack Gap="0.7rem">
+                <RadzenRow Gap="0.6rem">
+                    <RadzenColumn Size="12" SizeSM="4">
+                        <RadzenFormField Text="Lớp gốc cần tách" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenDropDown TValue="int" Data="@(_classes.Where(x => x.ClassType == ClassType.Thuong).ToList())" TextProperty="Code" ValueProperty="Id" Value="@_splitParentId" Change="@OnSplitParentChanged" Style="width:100%;">
+                                <Template Context="c">@c.Code (@c.StudentCount HV)</Template>
+                            </RadzenDropDown>
+                        </RadzenFormField>
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeSM="5">
+                        <RadzenFormField Text="Môn học cần tách" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenDropDown TValue="int" Data="@SplitSubjectOptions.ToList()" TextProperty="ShortCode" ValueProperty="Id" @bind-Value="_splitSubjectId" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Style="width:100%;">
+                                <Template Context="s">@s.ShortCode - @s.Name</Template>
+                            </RadzenDropDown>
+                        </RadzenFormField>
+                    </RadzenColumn>
+                    <RadzenColumn Size="12" SizeSM="3">
+                        <RadzenFormField Text="Số nhóm" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenNumeric TValue="int" Min="2" Max="6" @bind-Value="_splitCount" Style="width:100%;" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                </RadzenRow>
+                <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
+                    Hệ thống tự động tạo <code>MãLớp.1</code>, <code>MãLớp.2</code>, chia đều sĩ số và gắn bảng <b>QuanHeLop</b> chống trùng với lớp gốc (các nhóm tách có thể học song song).
+                </RadzenAlert>
+                <RadzenButton Text="Tách lớp thực hành" Icon="call_split" ButtonStyle="ButtonStyle.Primary" IsBusy="_busy" Click="ThucHienTachLopAsync" Style="align-self:flex-start;" />
+            </RadzenStack>
+        </RadzenCard>
+    </RadzenColumn>
+</RadzenRow>
+
+@if (_classes.Any(c => c.ClassType is ClassType.LopGhep or ClassType.LopTach))
+{
+    <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-3">
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.35rem" Wrap="FlexWrap.Wrap">
+            <b>Các lớp Ghép / Tách hiện có:</b>
+            @foreach (var lc in _classes.Where(c => c.ClassType is ClassType.LopGhep or ClassType.LopTach))
+            {
+                <RadzenBadge BadgeStyle="@(lc.ClassType == ClassType.LopGhep ? BadgeStyle.Info : BadgeStyle.Warning)" Text="@($"{lc.Code} ({lc.StudentCount} HV · {lc.ClassType.ToLabel()})")" />
+            }
+        </RadzenStack>
+    </RadzenAlert>
+}
+
+<RadzenCard Variant="Variant.Outlined">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem" class="rz-mb-3">
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+            <RadzenText TextStyle="TextStyle.H6" Text="Cấu hình môn TKB (Phân năm theo Lớp)" Style="margin:0;" />
+            <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{FilteredAssignments.Count()} học phần")" />
+        </RadzenStack>
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+            <RadzenDropDown TValue="int" Data="@ClassFilterOptions" TextProperty="Label" ValueProperty="Id" @bind-Value="_filterClassId" Style="width:220px;" />
+            <RadzenButton Text="Lưu cấu hình môn TKB" Icon="save" ButtonStyle="ButtonStyle.Primary" IsBusy="_busy" Click="LuuCauHinhMonTkbAsync" />
+        </RadzenStack>
+    </RadzenStack>
+
+    <RadzenDataGrid TItem="TeachingAssignment" Data="@FilteredAssignments.ToList()" AllowPaging="true" PageSize="20" AllowSorting="true" Density="Density.Compact" EmptyText="Chưa có học phần phân năm nào.">
+        <Columns>
+            <RadzenDataGridColumn TItem="TeachingAssignment" Title="Lớp" Width="135px">
+                <Template Context="pc">
+                    <b>@pc.ClassGroup?.Code</b>
+                    @if ((pc.ClassGroup?.ClassType ?? ClassType.Thuong) != ClassType.Thuong)
+                    {
+                        <RadzenStack Orientation="Orientation.Horizontal" class="rz-mt-1"><RadzenBadge BadgeStyle="@(pc.ClassGroup!.ClassType == ClassType.LopGhep ? BadgeStyle.Info : BadgeStyle.Warning)" Text="@pc.ClassGroup.ClassType.ToLabel()" /></RadzenStack>
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TeachingAssignment" Title="Môn học" MinWidth="220px">
+                <Template Context="pc"><RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="@(pc.Subject?.ShortCode ?? "")" /> @pc.Subject?.Name</Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TeachingAssignment" Property="TotalPeriods" Title="Tổng tiết" Width="90px" />
+            <RadzenDataGridColumn TItem="TeachingAssignment" Title="Học kỳ" Width="125px">
+                <Template Context="pc">
+                    <RadzenDropDown TValue="string" Data="@SemesterOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="pc.Semester" Style="width:100%;" />
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TeachingAssignment" Title="Đợt (1..9)" Width="95px">
+                <Template Context="pc"><RadzenNumeric TValue="int" Min="1" Max="9" @bind-Value="pc.PreferredPhase" Style="width:100%;" /></Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TeachingAssignment" Title="Tiết/Ca" Width="90px">
+                <Template Context="pc"><RadzenNumeric TValue="int" Min="1" Max="4" @bind-Value="pc.SessionLength" Style="width:100%;" /></Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TeachingAssignment" Title="Ưu tiên" Width="90px">
+                <Template Context="pc"><RadzenNumeric TValue="int" Min="1" Max="5" @bind-Value="pc.Priority" Style="width:100%;" /></Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TeachingAssignment" Title="Cách xếp" Width="180px">
+                <Template Context="pc">
+                    <RadzenDropDown TValue="bool" Data="@ScheduleModeOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="pc.IsManualOnly" Style="width:100%;" />
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TeachingAssignment" Title="Chốt" Width="70px" TextAlign="TextAlign.Center">
+                <Template Context="pc"><RadzenCheckBox TValue="bool" @bind-Value="pc.IsYearPlanLocked" /></Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+</RadzenCard>
+
+@code {
+    private record StrOpt(string Value, string Label);
+    private record BoolOpt(bool Value, string Label);
+    private record ClassOpt(int Id, string Label);
+
+    private readonly List<StrOpt> SemesterOptions = new()
+    {
+        new("HK1", "HK1"),
+        new("HK2", "HK2"),
+        new("Cả năm", "Cả năm")
+    };
+    private readonly List<BoolOpt> ScheduleModeOptions = new()
+    {
+        new(false, "Xếp tự động"),
+        new(true, "Xếp thủ công (Bước 6)")
+    };
+
+    private int _termId;
+    private List<AcademicTerm> _terms = new();
+    private List<ClassGroup> _classes = new();
+    private List<Subject> _subjects = new();
+    private List<TeachingAssignment> _assignments = new();
+
+    private int _filterClassId;
+    private string _mergeCode = "";
+    private string _mergeName = "";
+    private bool _customMergeCode, _customMergeName, _busy;
+    private IEnumerable<int> _mergeClassIds = Enumerable.Empty<int>();
+    private IEnumerable<int> _mergeSubjectIds = Enumerable.Empty<int>();
+
+    private int _splitParentId;
+    private int _splitSubjectId;
+    private int _splitCount = 2;
+
+    private string _msg = "";
+    private bool _ok;
+
+    private List<ClassOpt> ClassFilterOptions =>
+        new List<ClassOpt> { new(0, "-- Tất cả các lớp --") }
+        .Concat(_classes.Select(c => new ClassOpt(c.Id, $"{c.Code} ({c.ClassType.ToLabel()})")))
+        .ToList();
+
+    private IEnumerable<TeachingAssignment> FilteredAssignments
+        => _filterClassId == 0 ? _assignments : _assignments.Where(a => a.ClassGroupId == _filterClassId);
+
+    private IEnumerable<Subject> SplitSubjectOptions
+    {
+        get
+        {
+            if (_splitParentId <= 0) return _subjects;
+            var ids = _assignments.Where(a => a.ClassGroupId == _splitParentId).Select(a => a.SubjectId).ToHashSet();
+            return ids.Count > 0 ? _subjects.Where(s => ids.Contains(s.Id)) : _subjects;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _terms = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        var cur = _terms.FirstOrDefault(t => t.IsCurrent) ?? _terms.FirstOrDefault();
+        if (cur is not null)
+        {
+            _termId = cur.Id;
+            await TaiDuLieuAsync();
+        }
+    }
+
+    private async Task TaiDuLieuAsync()
+    {
+        _classes = await DichVuDanhMuc.LayDanhSachLopHocAsync();
+        _subjects = await DichVuDanhMuc.LayDanhSachMonHocAsync();
+        _assignments = await DichVuDaoTao.LayDanhSachPhanCongAsync(_termId);
+        // Đồng bộ giá trị legacy "CaNam" sang "Cả năm" thống nhất với DaoTaoVaRangBuoc
+        foreach (var a in _assignments.Where(x => x.Semester == "CaNam"))
+            a.Semester = "Cả năm";
+    }
+
+    private void OnMergeCodeChanged(string val)
+    {
+        _mergeCode = val ?? "";
+        _customMergeCode = !string.IsNullOrWhiteSpace(_mergeCode);
+    }
+
+    private void OnMergeNameChanged(string val)
+    {
+        _mergeName = val ?? "";
+        _customMergeName = !string.IsNullOrWhiteSpace(_mergeName);
+    }
+
+    private void OnMergeClassesChanged(IEnumerable<int> vals)
+    {
+        _mergeClassIds = vals?.ToList() ?? new List<int>();
+        var selected = _classes.Where(c => _mergeClassIds.Contains(c.Id)).OrderBy(c => c.Code).ToList();
+        if (!_customMergeCode)
+            _mergeCode = selected.Count >= 2 ? $"{string.Join("_", selected.Select(c => c.Code))}.CHUNG" : "";
+        if (!_customMergeName)
+            _mergeName = selected.Count >= 2 ? $"Lớp ghép {string.Join(" + ", selected.Select(c => c.Code))}" : "";
+    }
+
+    private void OnSplitParentChanged(object val)
+    {
+        _splitParentId = val is int id ? id : 0;
+        var validSubIds = _assignments.Where(a => a.ClassGroupId == _splitParentId).Select(a => a.SubjectId).ToHashSet();
+        if (_splitSubjectId > 0 && validSubIds.Count > 0 && !validSubIds.Contains(_splitSubjectId))
+            _splitSubjectId = 0;
+    }
+
+    private async Task KeoPhanNamAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var res = await DichVuTienTrinh.KeoPhanNamTuCtkAsync(_termId, _filterClassId > 0 ? _filterClassId : null);
+            _ok = res.ThanhCong; _msg = res.ThongBao;
+            Notify.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error, "Kéo phân năm", _msg);
+            if (_ok) await TaiDuLieuAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ThucHienGhepLopAsync()
+    {
+        if (_busy) return;
+        var cIds = _mergeClassIds.ToList();
+        var sIds = _mergeSubjectIds.ToList();
+        if (cIds.Count < 2) { _ok = false; _msg = "Vui lòng chọn ít nhất 2 lớp con tham gia ghép."; return; }
+        if (sIds.Count == 0) { _ok = false; _msg = "Vui lòng chọn ít nhất 1 môn học chung cần gộp."; return; }
+        if (string.IsNullOrWhiteSpace(_mergeCode) || string.IsNullOrWhiteSpace(_mergeName))
+        { _ok = false; _msg = "Vui lòng nhập Mã lớp ghép và Tên lớp ghép."; return; }
+        _busy = true;
+        try
+        {
+            var res = await DichVuTienTrinh.GhepLopHocChungAsync(new GhepLopHocChungDto(_termId, cIds, sIds, _mergeCode, _mergeName));
+            _ok = res.ThanhCong; _msg = res.ThongBao;
+            Notify.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error, "Ghép lớp", _msg);
+            if (_ok)
+            {
+                _mergeClassIds = Enumerable.Empty<int>();
+                _mergeSubjectIds = Enumerable.Empty<int>();
+                _mergeCode = ""; _mergeName = "";
+                _customMergeCode = _customMergeName = false;
+                await TaiDuLieuAsync();
+            }
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ThucHienTachLopAsync()
+    {
+        if (_busy) return;
+        if (_splitParentId <= 0) { _ok = false; _msg = "Vui lòng chọn Lớp gốc cần tách."; return; }
+        if (_splitSubjectId <= 0) { _ok = false; _msg = "Vui lòng chọn Môn học cần tách nhóm."; return; }
+        _busy = true;
+        try
+        {
+            var res = await DichVuTienTrinh.TachLopThucHanhAsync(new TachLopThucHanhDto(_termId, _splitParentId, _splitSubjectId, _splitCount));
+            _ok = res.ThanhCong; _msg = res.ThongBao;
+            Notify.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error, "Tách lớp", _msg);
+            if (_ok) await TaiDuLieuAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task LuuCauHinhMonTkbAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var items = FilteredAssignments.Select(a => new CapNhatCauHinhMonItem(
+                a.Id, a.IsManualOnly, a.Priority, a.SessionLength, a.PreferredPhase, a.Semester, a.IsYearPlanLocked)).ToList();
+            var res = await DichVuTienTrinh.CapNhatCauHinhPhanNamAsync(items);
+            _ok = res.ThanhCong; _msg = res.ThongBao;
+            Notify.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error, "Cấu hình môn TKB", _msg);
+            if (_ok) await TaiDuLieuAsync();
+        }
+        finally { _busy = false; }
+    }
+}

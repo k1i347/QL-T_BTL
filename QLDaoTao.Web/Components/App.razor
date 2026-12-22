@@ -1,0 +1,37 @@
+﻿<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" />
+    <RadzenTheme Theme="@_theme" @rendermode="InteractiveServer" />
+    <link rel="stylesheet" href="app.css?v=25" />
+    <link rel="stylesheet" href="QLDaoTao.Web.styles.css" />
+    <link rel="icon" type="image/jpeg" href="images/logo-hvannd.jpg" />
+    <HeadOutlet @rendermode="InteractiveServer" />
+</head>
+
+<body>
+    <Routes @rendermode="InteractiveServer" />
+    <script src="voice.js?v=2"></script>
+    <script src="_content/Radzen.Blazor/Radzen.Blazor.js"></script>
+    <script src="_framework/blazor.web.js"></script>
+</body>
+
+</html>
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+    private string _theme = "software";
+
+    protected override void OnInitialized()
+    {
+        var saved = HttpContext?.Request.Cookies["QLDaoTaoTheme"];
+        if (saved is "software" or "software-dark")
+            _theme = saved;
+    }
+}

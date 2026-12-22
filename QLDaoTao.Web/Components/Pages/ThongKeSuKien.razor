@@ -1,0 +1,229 @@
+@page "/event-report"
+@attribute [Authorize(Roles = "Admin,LanhDao")]
+@inject ApiClient Api
+@inject DichVuQuanLyDanhMuc Catalog
+@inject DichVuDaoTaoVaRangBuoc Training
+@inject DieuChinhLich Edits
+@inject DialogService Dialogs
+@inject NotificationService ThongBaoRadzen
+@inject NavigationManager Nav
+
+<PageTitle>Thống kê sự kiện/nhiệm vụ đột xuất</PageTitle>
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
+    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Thống kê sự kiện/nhiệm vụ đột xuất & Lịch bận giảng viên" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
+    <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{Filtered.Count()} bản ghi")" />
+</RadzenStack>
+
+@if (!string.IsNullOrEmpty(msg))
+{
+    <RadzenAlert AlertStyle="@(msgOk ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => msg = string.Empty" Shade="Shade.Lighter" class="rz-mb-3">@msg</RadzenAlert>
+}
+
+<RadzenCard Variant="Variant.Outlined">
+    <RadzenRow Gap="0.6rem" AlignItems="AlignItems.End" class="rz-mb-3">
+        <RadzenColumn Size="6" SizeMD="2">
+            <RadzenFormField Text="Năm học" Variant="Variant.Outlined" Style="width:100%;">
+                <RadzenDropDown TValue="int" Data="@terms" TextProperty="TenHienThi" ValueProperty="Id" @bind-Value="term" Change="@(_ => Load())" Style="width:100%;" />
+            </RadzenFormField>
+        </RadzenColumn>
+        <RadzenColumn Size="6" SizeMD="2">
+            <RadzenFormField Text="Phân loại" Variant="Variant.Outlined" Style="width:100%;">
+                <RadzenDropDown TValue="string" Data="@KindOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="kindFilter" Style="width:100%;" />
+            </RadzenFormField>
+        </RadzenColumn>
+        <RadzenColumn Size="6" SizeMD="2">
+            <RadzenFormField Text="Sự kiện / lý do" Variant="Variant.Outlined" Style="width:100%;">
+                <RadzenTextBox @bind-Value="name" Placeholder="Từ khóa..." Style="width:100%;" />
+            </RadzenFormField>
+        </RadzenColumn>
+        <RadzenColumn Size="6" SizeMD="2">
+            <RadzenFormField Text="Lớp / Môn" Variant="Variant.Outlined" Style="width:100%;">
+                <RadzenTextBox @bind-Value="group" Placeholder="Mã lớp..." Style="width:100%;" />
+            </RadzenFormField>
+        </RadzenColumn>
+        <RadzenColumn Size="6" SizeMD="2">
+            <RadzenFormField Text="Giảng viên" Variant="Variant.Outlined" Style="width:100%;">
+                <RadzenTextBox @bind-Value="teacher" Placeholder="Tên GV..." Style="width:100%;" />
+            </RadzenFormField>
+        </RadzenColumn>
+        <RadzenColumn Size="6" SizeMD="2">
+            <RadzenFormField Text="Ngày xảy ra" Variant="Variant.Outlined" Style="width:100%;">
+                <RadzenDatePicker TValue="DateTime?" @bind-Value="date" DateFormat="dd/MM/yyyy" AllowClear="true" Style="width:100%;" />
+            </RadzenFormField>
+        </RadzenColumn>
+    </RadzenRow>
+
+    <RadzenDataGrid TItem="DongSuKienThongKe"
+                    Data="@(Filtered.ToList())"
+                    AllowPaging="true"
+                    PageSize="15"
+                    AllowSorting="true"
+                    AllowFiltering="true"
+                    FilterMode="FilterMode.Simple"
+                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                    Density="Density.Compact"
+                    EmptyText="Chưa có sự kiện hoặc lịch bận giảng viên nào phù hợp.">
+        <Columns>
+            <RadzenDataGridColumn TItem="DongSuKienThongKe" Title="Loại & Trạng thái" Width="175px" Filterable="false" Sortable="false">
+                <Template Context="r">
+                    @if (r.IsTeacherBusy)
+                    {
+                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" Wrap="FlexWrap.Wrap">
+                            <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="Lịch bận GV" />
+                            <RadzenBadge BadgeStyle="@(r.IsApproved ? BadgeStyle.Success : BadgeStyle.Danger)" Text="@(r.IsApproved ? "Đã duyệt" : "Chờ duyệt")" />
+                            @if (r.ConflictCount > 0)
+                            {
+                                <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="@($"Trùng {r.ConflictCount}")" />
+                            }
+                        </RadzenStack>
+                    }
+                    else
+                    {
+                        <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Sự kiện đột xuất" />
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="DongSuKienThongKe" Property="Title" Title="Sự kiện / Lý do">
+                <Template Context="r">
+                    <b>@r.Title</b>
+                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-text-secondary-color);">@r.Details</RadzenText>
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="DongSuKienThongKe" Property="ClassName" Title="Lớp bị ảnh hưởng" Width="140px">
+                <Template Context="r">@(string.IsNullOrWhiteSpace(r.ClassName) ? "—" : r.ClassName)</Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="DongSuKienThongKe" Property="SubjectName" Title="Môn học" Width="160px">
+                <Template Context="r">@(string.IsNullOrWhiteSpace(r.SubjectName) ? "—" : r.SubjectName)</Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="DongSuKienThongKe" Property="EventDate" Title="Ngày / Khung giờ" Width="145px" Filterable="false">
+                <Template Context="r">
+                    @(r.EventDate.HasValue ? r.EventDate.Value.ToString("dd/MM/yyyy") : r.DateLabel)
+                    @if (!string.IsNullOrEmpty(r.PeriodText))
+                    {
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-text-secondary-color);">@r.PeriodText</RadzenText>
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="DongSuKienThongKe" Property="TeacherName" Title="Giảng viên" Width="165px" />
+            <RadzenDataGridColumn TItem="DongSuKienThongKe" Title="Thao tác" Width="195px" Filterable="false" Sortable="false">
+                <Template Context="r">
+                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" Wrap="FlexWrap.Wrap">
+                        @if (r.IsTeacherBusy)
+                        {
+                            @if (r.UnavailabilityId.HasValue)
+                            {
+                                @if (!r.IsApproved)
+                                {
+                                    <RadzenButton Text="Duyệt" Icon="check" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Primary" Click="() => ApproveBusyAsync(r.UnavailabilityId.Value, true)" />
+                                }
+                                else
+                                {
+                                    <RadzenButton Text="Hủy duyệt" Icon="undo" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Warning" Click="() => ApproveBusyAsync(r.UnavailabilityId.Value, false)" />
+                                }
+                            }
+                            @if (isAdmin && r.ConflictCount > 0)
+                            {
+                                <RadzenButton Text="Sửa lịch" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click='() => Nav.NavigateTo($"/timetable-manage?termId={term}")' />
+                            }
+                        }
+                        @if (isAdmin)
+                        {
+                            <RadzenButton Text="Xóa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="() => DeleteRowAsync(r)" />
+                        }
+                    </RadzenStack>
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+</RadzenCard>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? Auth { get; set; }
+    private record StrOpt(string Value, string Label);
+    private readonly List<StrOpt> KindOptions = new()
+    {
+        new("", "Tất cả loại"),
+        new("event", "Sự kiện đột xuất"),
+        new("busy", "Lịch bận GV")
+    };
+
+    [SupplyParameterFromQuery(Name = "termId")] public int? QueryTermId { get; set; }
+    private int term;
+    private List<AcademicTerm> terms = new();
+    private List<DongSuKienThongKe> rows = new();
+    private string kindFilter = "", name = "", group = "", teacher = "", msg = "";
+    private bool msgOk, isAdmin;
+    private DateTime? date;
+
+    private IEnumerable<DongSuKienThongKe> Filtered => rows
+        .Where(x => (kindFilter == "" || (kindFilter == "busy" ? x.IsTeacherBusy : !x.IsTeacherBusy))
+                 && Has(x.Title + " " + x.Details, name)
+                 && Has(x.ClassName + " " + x.SubjectName, group)
+                 && Has(x.TeacherName, teacher)
+                 && (!date.HasValue || (x.EventDate.HasValue
+                     ? x.EventDate.Value.Date == date.Value.Date
+                     : x.IsTeacherBusy && x.DayOfWeek == (date.Value.DayOfWeek == System.DayOfWeek.Sunday ? 8 : (int)date.Value.DayOfWeek + 1))))
+        .OrderByDescending(x => x.SortKey);
+
+    private static bool Has(string s, string find) => string.IsNullOrEmpty(find) || s.Contains(find, StringComparison.CurrentCultureIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (_, role, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+        isAdmin = role == UserRole.Admin;
+        terms = await Catalog.LayDanhSachNamHocAsync();
+        term = DichVuQuanLyDanhMuc.ChonNamHoc(terms, QueryTermId)?.Id ?? 0;
+        await Load();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (terms.Count == 0 || !QueryTermId.HasValue) return;
+        var nextId = DichVuQuanLyDanhMuc.ChonNamHoc(terms, QueryTermId)?.Id ?? 0;
+        if (nextId > 0 && nextId != term)
+        {
+            term = nextId;
+            await Load();
+        }
+    }
+
+    private async Task Load()
+    {
+        rows = term > 0
+            ? (await Api.GetAsync<List<DongSuKienThongKe>>($"api/events/statistics?termId={term}") ?? new())
+            : new();
+    }
+
+    private async Task ApproveBusyAsync(int unavailabilityId, bool approve)
+    {
+        var (userId, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+        var res = await Training.DuyetLichBanGiaoVienAsync(unavailabilityId, approve, userId);
+        msgOk = res.ThanhCong; msg = res.ThongBao;
+        ThongBaoRadzen.Notify(msgOk ? NotificationSeverity.Success : NotificationSeverity.Error, "Lịch bận giảng viên", msg);
+        if (res.ThanhCong) await Load();
+    }
+
+    private async Task DeleteRowAsync(DongSuKienThongKe r)
+    {
+        var confirm = await Dialogs.Confirm($"Xóa bản ghi '{r.Title}'?", "Xác nhận xóa", new ConfirmOptions { OkButtonText = "Xóa", CancelButtonText = "Hủy" });
+        if (confirm != true) return;
+        if (r.IsTeacherBusy && r.UnavailabilityId.HasValue)
+        {
+            var resBusy = await Training.XoaLichBanGiaoVienAsync(r.UnavailabilityId.Value);
+            msgOk = resBusy.ThanhCong; msg = resBusy.ThongBao;
+            ThongBaoRadzen.Notify(msgOk ? NotificationSeverity.Info : NotificationSeverity.Error, "Xóa lịch bận", msg);
+            if (resBusy.ThanhCong) await Load();
+            return;
+        }
+        var (userId, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+        var res = r.EventId.HasValue
+            ? await Edits.XoaSuKienDotXuat(r.EventId.Value, userId)
+            : r.ScheduleChangeId.HasValue
+                ? await Edits.XoaLichSuThayDoi(r.ScheduleChangeId.Value, userId)
+                : KetQuaXuLy.Loi("Không xác định được bản ghi cần xóa.");
+        msgOk = res.ThanhCong; msg = res.ThongBao;
+        ThongBaoRadzen.Notify(msgOk ? NotificationSeverity.Info : NotificationSeverity.Error, "Xóa sự kiện", msg);
+        if (res.ThanhCong) await Load();
+    }
+}

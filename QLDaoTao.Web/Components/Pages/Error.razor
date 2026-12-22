@@ -1,0 +1,35 @@
+﻿@page "/Error"
+@using System.Diagnostics
+
+<PageTitle>Lỗi hệ thống</PageTitle>
+
+<RadzenCard Variant="Variant.Outlined" Style="max-width:680px; margin:2rem auto;">
+    <RadzenStack Gap="1rem">
+        <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
+            <RadzenText TextStyle="TextStyle.H6" Text="Đã xảy ra lỗi khi xử lý yêu cầu." Style="margin:0;" />
+        </RadzenAlert>
+        @if (ShowRequestId)
+        {
+            <RadzenText TextStyle="TextStyle.Body2">
+                <strong>Mã yêu cầu (Request ID):</strong> <code>@RequestId</code>
+            </RadzenText>
+        }
+        <RadzenText TextStyle="TextStyle.Body2" Style="color:var(--rz-text-secondary-color);">
+            Vui lòng thử tải lại trang hoặc quay về trang chủ. Nếu lỗi tiếp diễn, cung cấp mã yêu cầu trên cho quản trị viên.
+        </RadzenText>
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+            <RadzenLink Path="/" Text="Quay về trang chủ" Icon="home" />
+        </RadzenStack>
+    </RadzenStack>
+</RadzenCard>
+
+@code {
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    private string? RequestId { get; set; }
+    private bool ShowRequestId => !string.IsNullOrEmpty(RequestId);
+
+    protected override void OnInitialized() =>
+        RequestId = Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+}

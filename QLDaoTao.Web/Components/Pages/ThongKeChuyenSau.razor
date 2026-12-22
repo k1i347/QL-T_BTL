@@ -1,0 +1,196 @@
+@page "/analytics"
+@attribute [Authorize(Roles = "Admin,LanhDao,Khoa")]
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuTraCuuVaBaoCao DichVuBaoCao
+
+<PageTitle>Thống kê Tần suất & Mật độ (QLXL)</PageTitle>
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
+    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Thống kê Tần suất giảng dạy & Mật độ 52 tuần" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
+    <RadzenDropDown TValue="int" Data="@_terms" ValueProperty="Id" TextProperty="AcademicYear" @bind-Value="_termId" Change="@(_ => TaiTabHienTaiAsync())" Style="width:200px;">
+        <Template Context="nh">@nh.AcademicYear - @nh.Name</Template>
+    </RadzenDropDown>
+</RadzenStack>
+
+<RadzenTabs SelectedIndex="@(_tab - 1)" Change="@(idx => ChonTabAsync(idx + 1))" class="rz-mb-3">
+    <Tabs>
+        <RadzenTabsItem Text="1. Tần suất giảng dạy Đơn vị (2 cấp)">
+            <RadzenCard Variant="Variant.Outlined" class="rz-mb-3">
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap" Gap="0.5rem" class="rz-mb-3">
+                    <RadzenText TextStyle="TextStyle.H6" Text="Cấp 2: Tổng hợp tải giảng dạy theo Giảng viên" Style="margin:0;" />
+                    <RadzenDropDown TValue="int" Data="@DeptFilterOptions" TextProperty="Label" ValueProperty="Id" @bind-Value="_deptId" Disabled="@(_role == UserRole.Khoa)" Change="@(_ => TaiTabHienTaiAsync())" Style="width:240px;" />
+                </RadzenStack>
+                @if (_tanSuat.TongHopGiaoVien.Count > 0)
+                {
+                    <RadzenChart Style="height:240px;" class="rz-mb-3">
+                        <RadzenColumnSeries Data="@(_tanSuat.TongHopGiaoVien.OrderByDescending(x => x.TongTiet).Take(15).ToList())"
+                                            CategoryProperty="MaGiaoVien" ValueProperty="TongTiet" Title="Tổng tiết giảng dạy" Fill="var(--rz-primary)" />
+                        <RadzenValueAxis Min="0"><RadzenGridLines Visible="true" /></RadzenValueAxis>
+                        <RadzenLegend Visible="false" />
+                    </RadzenChart>
+                }
+                <RadzenDataGrid TItem="TanSuatGiaoVienTongHopDto" Data="@_tanSuat.TongHopGiaoVien" AllowPaging="true" PageSize="12" AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Simple" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Density="Density.Compact" EmptyText="Chưa có dữ liệu tải giảng viên.">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="TanSuatGiaoVienTongHopDto" Property="MaGiaoVien" Title="Mã GV" Width="110px"><Template Context="gv"><b>@gv.MaGiaoVien</b></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="TanSuatGiaoVienTongHopDto" Property="HoTen" Title="Họ tên" />
+                        <RadzenDataGridColumn TItem="TanSuatGiaoVienTongHopDto" Property="SoLop" Title="Số lớp" Width="90px" Filterable="false" />
+                        <RadzenDataGridColumn TItem="TanSuatGiaoVienTongHopDto" Property="SoHocPhan" Title="Số học phần" Width="115px" Filterable="false" />
+                        <RadzenDataGridColumn TItem="TanSuatGiaoVienTongHopDto" Property="TongTinChi" Title="Tổng tín chỉ" Width="115px" Filterable="false" />
+                        <RadzenDataGridColumn TItem="TanSuatGiaoVienTongHopDto" Property="TongTiet" Title="Tổng tiết" Width="125px" Filterable="false"><Template Context="gv"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{gv.TongTiet} tiết")" /></Template></RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenText TextStyle="TextStyle.H6" Text="Cấp 1: Chi tiết phân công Lớp – Môn học – Giảng viên" class="rz-mb-2" Style="margin-top:0;" />
+                <RadzenDataGrid TItem="TanSuatDonViChiTietDto" Data="@_tanSuat.ChiTiet" AllowPaging="true" PageSize="15" AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Simple" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Density="Density.Compact" EmptyText="Chưa có dữ liệu phân công.">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="TanSuatDonViChiTietDto" Property="MaLop" Title="Lớp" Width="135px"><Template Context="r"><b>@r.MaLop</b></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="TanSuatDonViChiTietDto" Property="TenMon" Title="Môn học"><Template Context="r">@r.MaMon — @r.TenMon</Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="TanSuatDonViChiTietDto" Property="SoTinChi" Title="Tín chỉ" Width="90px" Filterable="false" />
+                        <RadzenDataGridColumn TItem="TanSuatDonViChiTietDto" Property="SoTiet" Title="Số tiết" Width="90px" Filterable="false" />
+                        <RadzenDataGridColumn TItem="TanSuatDonViChiTietDto" Property="HoTen" Title="Giảng viên"><Template Context="r">@r.MaGiaoVien — @r.HoTen</Template></RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+        </RadzenTabsItem>
+
+        <RadzenTabsItem Text="2. Mật độ Môn học">
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap" Gap="0.5rem" class="rz-mb-3">
+                    <RadzenText TextStyle="TextStyle.H6" Text="Mật độ phân bố Môn học theo Tuần × Thứ × Ca" Style="margin:0;" />
+                    <RadzenDropDown TValue="int" Data="@SubjectFilterOptions" TextProperty="Label" ValueProperty="Id" @bind-Value="_subjectId" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Change="@(_ => TaiTabHienTaiAsync())" Style="width:270px;" />
+                </RadzenStack>
+                <RadzenDataGrid TItem="OMatDoLichDto" Data="@_matDoMon" AllowPaging="true" PageSize="20" AllowSorting="true" Density="Density.Compact" EmptyText="Chưa có dữ liệu mật độ môn học.">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="OMatDoLichDto" Property="WeekNumber" Title="Tuần" Width="90px"><Template Context="o">Tuần @o.WeekNumber</Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="OMatDoLichDto" Property="DayOfWeek" Title="Thứ" Width="110px"><Template Context="o">@HienThiNhanTiengViet.LayTenThu(o.DayOfWeek)</Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="OMatDoLichDto" Property="SessionBlock" Title="Ca học" Width="115px"><Template Context="o"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@HienThiNhanTiengViet.LayNhanCaHoc(o.SessionBlock)" /></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="OMatDoLichDto" Property="SoBuoi" Title="Số buổi" Width="90px" />
+                        <RadzenDataGridColumn TItem="OMatDoLichDto" Property="TongTiet" Title="Tổng tiết" Width="95px" />
+                        <RadzenDataGridColumn TItem="OMatDoLichDto" Property="MoTa" Title="Chi tiết lớp" />
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+        </RadzenTabsItem>
+
+        <RadzenTabsItem Text="3. Mật độ Tổng thể 52 tuần">
+            <RadzenCard Variant="Variant.Outlined">
+                <RadzenText TextStyle="TextStyle.H6" Text="@($"Heatmap mật độ giảng dạy {(_role == UserRole.Khoa ? "toàn Khoa" : "toàn trường")} theo 52 tuần × Thứ")" class="rz-mb-2" Style="margin-top:0;" />
+                <RadzenStack Style="overflow-x:auto;">
+                    <RadzenTable GridLines="DataGridGridLines.Both" AllowAlternatingRows="true" class="annual-form-table">
+                        <RadzenTableHeader>
+                            <RadzenTableHeaderRow>
+                                <RadzenTableHeaderCell>Tuần</RadzenTableHeaderCell>
+                                <RadzenTableHeaderCell>Thứ 2</RadzenTableHeaderCell>
+                                <RadzenTableHeaderCell>Thứ 3</RadzenTableHeaderCell>
+                                <RadzenTableHeaderCell>Thứ 4</RadzenTableHeaderCell>
+                                <RadzenTableHeaderCell>Thứ 5</RadzenTableHeaderCell>
+                                <RadzenTableHeaderCell>Thứ 6</RadzenTableHeaderCell>
+                                <RadzenTableHeaderCell>Thứ 7</RadzenTableHeaderCell>
+                                <RadzenTableHeaderCell>CN</RadzenTableHeaderCell>
+                            </RadzenTableHeaderRow>
+                        </RadzenTableHeader>
+                        <RadzenTableBody>
+                            @{
+                                int maxWeek = Math.Max(
+                                    _terms.FirstOrDefault(t => t.Id == _termId)?.TotalWeeks ?? 52,
+                                    _matDoNam.Select(x => x.WeekNumber).DefaultIfEmpty(0).Max());
+                            }
+                            @for (int w = 1; w <= maxWeek; w++)
+                            {
+                                var weekNum = w;
+                                var weekRows = _matDoNam.Where(x => x.WeekNumber == weekNum).ToDictionary(x => x.DayOfWeek);
+                                if (weekRows.Count == 0) continue;
+                                <RadzenTableRow>
+                                    <RadzenTableCell><b>T@(weekNum)</b></RadzenTableCell>
+                                    @for (int d = 2; d <= 8; d++)
+                                    {
+                                        var dayNum = d;
+                                        if (weekRows.TryGetValue(dayNum, out var cell))
+                                        {
+                                            var style = cell.SoBuoi >= 12 ? BadgeStyle.Danger : (cell.SoBuoi >= 6 ? BadgeStyle.Warning : BadgeStyle.Success);
+                                            <RadzenTableCell><RadzenBadge BadgeStyle="@style" Text="@($"{cell.SoBuoi}b ({cell.TongTiet}t)")" title="@cell.MoTa" /></RadzenTableCell>
+                                        }
+                                        else
+                                        {
+                                            <RadzenTableCell Style="color:var(--rz-text-disabled-color);">—</RadzenTableCell>
+                                        }
+                                    }
+                                </RadzenTableRow>
+                            }
+                        </RadzenTableBody>
+                    </RadzenTable>
+                </RadzenStack>
+            </RadzenCard>
+        </RadzenTabsItem>
+    </Tabs>
+</RadzenTabs>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthTask { get; set; }
+    private record Opt(int Id, string Label);
+
+    private UserRole _role;
+    private int? _myDeptId;
+    private int _termId, _deptId, _subjectId, _tab = 1;
+
+    private List<AcademicTerm> _terms = new();
+    private List<Department> _departments = new();
+    private List<Subject> _subjects = new();
+    private KetQuaTanSuatDonViDto _tanSuat = new();
+    private List<OMatDoLichDto> _matDoMon = new();
+    private List<OMatDoLichDto> _matDoNam = new();
+
+    private List<Opt> DeptFilterOptions =>
+        new List<Opt> { new(0, "-- Tất cả đơn vị --") }
+        .Concat(_departments.Select(d => new Opt(d.Id, $"{d.Code} - {d.Name}")))
+        .ToList();
+
+    private List<Opt> SubjectFilterOptions =>
+        new List<Opt> { new(0, "-- Tất cả môn học --") }
+        .Concat((_role == UserRole.Khoa && _myDeptId.HasValue
+                ? _subjects.Where(s => s.DepartmentId == _myDeptId.Value)
+                : _subjects)
+            .Select(s => new Opt(s.Id, $"{s.ShortCode} — {s.Name}")))
+        .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthTask is not null)
+        {
+            var st = await AuthTask;
+            _role = ThongTinNguoiDungHelper.LayVaiTro(st.User);
+            _myDeptId = ThongTinNguoiDungHelper.LayMaKhoa(st.User);
+        }
+        _deptId = _role == UserRole.Khoa && _myDeptId.HasValue ? _myDeptId.Value : 0;
+
+        _terms = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        _departments = await DichVuDanhMuc.LayDanhSachKhoaAsync();
+        _subjects = await DichVuDanhMuc.LayDanhSachMonHocAsync();
+        var cur = _terms.FirstOrDefault(t => t.IsCurrent) ?? _terms.FirstOrDefault();
+        if (cur is not null)
+        {
+            _termId = cur.Id;
+            await TaiTabHienTaiAsync();
+        }
+    }
+
+    private async Task ChonTabAsync(int t)
+    {
+        _tab = t;
+        await TaiTabHienTaiAsync();
+    }
+
+    private async Task TaiTabHienTaiAsync()
+    {
+        int? dParam = _deptId > 0 ? _deptId : null;
+        int? sParam = _subjectId > 0 ? _subjectId : null;
+        if (_tab == 1)
+            _tanSuat = await DichVuBaoCao.LayThongKeTanSuatDonViAsync(_termId, dParam);
+        else if (_tab == 2)
+            _matDoMon = await DichVuBaoCao.LayThongKeMatDoMonHocAsync(_termId, _role == UserRole.Khoa ? dParam : null, sParam);
+        else
+            _matDoNam = await DichVuBaoCao.LayThongKeMatDoTongTheNamAsync(_termId);
+    }
+}

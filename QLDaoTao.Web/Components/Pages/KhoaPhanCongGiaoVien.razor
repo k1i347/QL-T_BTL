@@ -1,0 +1,227 @@
+@page "/department-assign"
+@attribute [Authorize(Roles = "Admin,LanhDao,Khoa")]
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuTienTrinhVaKhaThi DichVuTienTrinh
+@inject NotificationService ThongBaoRadzen
+
+<PageTitle>Khoa phân công Giảng viên</PageTitle>
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
+    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Bước 3: Khoa / Đơn vị phân công Giảng viên giảng dạy" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
+    <RadzenDropDown TValue="int" Data="@_terms" ValueProperty="Id" TextProperty="AcademicYear" @bind-Value="_termId" Change="@(_ => TaiDuLieuAsync())" Style="width:200px;">
+        <Template Context="nh">@nh.AcademicYear - @nh.Name</Template>
+    </RadzenDropDown>
+</RadzenStack>
+
+@if (!string.IsNullOrEmpty(_msg))
+{
+    <RadzenAlert AlertStyle="@(_ok ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => _msg = string.Empty" Shade="Shade.Lighter" class="rz-mb-3">@_msg</RadzenAlert>
+}
+
+@if (_lockedClassIds.Count > 0)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-3">
+        <b>Lưu ý:</b> Một số đợt xếp TKB đã <b>Khóa phân công Giảng viên</b>. Các học phần thuộc lớp đã khóa sẽ không thể chỉnh sửa cho đến khi Phòng QLĐT mở khóa ở Bước 1.
+    </RadzenAlert>
+}
+
+<ThanhQuyTrinhLich BuocHienTai="3" />
+
+<RadzenRow Gap="0.6rem" class="rz-mb-3">
+    @foreach (var d in _progressList)
+    {
+        <RadzenColumn Size="12" SizeSM="6" SizeMD="4" SizeXL="3">
+            <RadzenCard Variant="Variant.Outlined" Style="padding:0.7rem;">
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+                    <b>@d.MaKhoa</b>
+                    <RadzenBadge BadgeStyle="@(d.TyLeHoanThanh >= 100 ? BadgeStyle.Success : BadgeStyle.Warning)" Text="@($"{d.DaPhanGiaoVien}/{d.TongPhanCong} ({d.TyLeHoanThanh}%)")" />
+                </RadzenStack>
+                <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color); margin:0.25rem 0;">@d.TenKhoa</RadzenText>
+                <RadzenProgressBar TValue="double" Value="@d.TyLeHoanThanh" ShowValue="false" Style="height:6px;" ProgressBarStyle="@(d.TyLeHoanThanh >= 100 ? ProgressBarStyle.Success : ProgressBarStyle.Warning)" />
+            </RadzenCard>
+        </RadzenColumn>
+    }
+</RadzenRow>
+
+<RadzenCard Variant="Variant.Outlined">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem" class="rz-mb-3">
+        <RadzenText TextStyle="TextStyle.H6" Text="Danh sách học phần thuộc Khoa phụ trách" Style="margin:0;" />
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.6rem" Wrap="FlexWrap.Wrap">
+            @if (_role != UserRole.Khoa)
+            {
+                <RadzenDropDown TValue="int" Data="@DeptFilterOptions" TextProperty="Label" ValueProperty="Id" @bind-Value="_selectedDeptId" Change="@(_ => TaiDuLieuAsync())" Style="width:230px;" />
+            }
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.3rem">
+                <RadzenSwitch TValue="bool" @bind-Value="_onlyUnassigned" Name="swUnassigned" />
+                <RadzenLabel Text="Chỉ chưa phân GV" Component="swUnassigned" Style="font-size:0.85rem;" />
+            </RadzenStack>
+        </RadzenStack>
+    </RadzenStack>
+
+    <RadzenDataGrid TItem="TeachingAssignment"
+                    Data="@FilteredList"
+                    AllowPaging="true"
+                    PageSize="15"
+                    AllowSorting="true"
+                    AllowFiltering="true"
+                    FilterMode="FilterMode.Simple"
+                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                    Density="Density.Compact"
+                    EmptyText="Không có học phần nào.">
+        <Columns>
+            <RadzenDataGridColumn TItem="TeachingAssignment" Title="Khoa" Width="95px" Filterable="false" Sortable="false">
+                <Template Context="pc"><RadzenBadge BadgeStyle="BadgeStyle.Light" Text="@(pc.Subject?.Department?.Code ?? "")" /></Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TeachingAssignment" Title="Lớp" Width="130px" Filterable="false" Sortable="false">
+                <Template Context="pc">
+                    <b>@pc.ClassGroup?.Code</b>
+                    @if (IsAssignmentLocked(pc))
+                    {
+                        <RadzenIcon Icon="lock" Style="font-size:0.9rem; color:var(--rz-warning); vertical-align:middle;" class="rz-ml-1" />
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TeachingAssignment" Title="Môn học" Filterable="false" Sortable="false">
+                <Template Context="pc">@pc.Subject?.ShortCode — @pc.Subject?.Name</Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TeachingAssignment" Property="TotalPeriods" Title="Số tiết" Width="85px" Filterable="false" />
+            <RadzenDataGridColumn TItem="TeachingAssignment" Title="Giảng viên giảng dạy" Width="300px" Filterable="false" Sortable="false">
+                <Template Context="pc">
+                    @{
+                        var deptId = pc.Subject?.DepartmentId ?? 0;
+                        var gvOptions = _teachers.Where(t => deptId == 0 || t.DepartmentId == deptId).ToList();
+                        if (_role == UserRole.Khoa) gvOptions = gvOptions.Where(t => t.DepartmentId == _myDeptId).ToList();
+                        else if (gvOptions.Count == 0) gvOptions = _teachers;
+                        var disabled = !_canEdit || gvOptions.Count == 0 || IsAssignmentLocked(pc);
+                    }
+                    <RadzenDropDown TValue="int"
+                                    Data="@gvOptions"
+                                    TextProperty="FullName"
+                                    ValueProperty="Id"
+                                    @bind-Value="pc.TeacherId"
+                                    Disabled="@disabled"
+                                    AllowFiltering="true"
+                                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                    Style="width:100%; min-width:250px;">
+                        <Template Context="gv">
+                            @{
+                                var t = (Teacher)gv;
+                                var load = _teacherPeriodLoad.TryGetValue(t.Id, out var lv) ? lv : 0;
+                            }
+                            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Style="width:100%;">
+                                <span>@t.Code - @t.FullName</span>
+                                <RadzenBadge BadgeStyle="@(load > 250 ? BadgeStyle.Warning : BadgeStyle.Light)" Text="@($"{load}t")" />
+                            </RadzenStack>
+                        </Template>
+                    </RadzenDropDown>
+                    @if (gvOptions.Count == 0)
+                    {
+                        <span>Khoa chưa có giảng viên để phân công.</span>
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TeachingAssignment" Property="IsTeacherAssigned" Title="Trạng thái" Width="130px" Filterable="false">
+                <Template Context="pc">
+                    <RadzenBadge BadgeStyle="@(pc.IsTeacherAssigned ? BadgeStyle.Success : BadgeStyle.Danger)" Text="@(pc.IsTeacherAssigned ? "Đã phân GV" : "Chưa phân GV")" />
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="TeachingAssignment" Title="Lưu" Width="90px" Visible="@_canEdit" Filterable="false" Sortable="false">
+                <Template Context="pc">
+                    <RadzenButton Text="Lưu" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Primary" Disabled="@(IsAssignmentLocked(pc) || !_teachers.Any(t => t.Id == pc.TeacherId && (_role != UserRole.Khoa || t.DepartmentId == _myDeptId)))" Click="() => LuuPhanCongGvAsync(pc)" />
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+</RadzenCard>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthTask { get; set; }
+    private record DeptOpt(int Id, string Label);
+
+    private UserRole _role;
+    private int? _myDeptId;
+    private bool _canEdit;
+    private int _termId;
+    private int _selectedDeptId;
+    private bool _onlyUnassigned;
+
+    private List<AcademicTerm> _terms = new();
+    private List<Department> _departments = new();
+    private List<Teacher> _teachers = new();
+    private List<TienDoPhanCongKhoaDto> _progressList = new();
+    private List<TeachingAssignment> _assignments = new();
+    private HashSet<int> _lockedClassIds = new();
+    private Dictionary<int, int> _teacherPeriodLoad = new();
+    private string _msg = "";
+    private bool _ok;
+
+    private List<DeptOpt> DeptFilterOptions =>
+        new List<DeptOpt> { new(0, "-- Tất cả các Khoa --") }
+        .Concat(_departments.Select(d => new DeptOpt(d.Id, $"{d.Code} - {d.Name}")))
+        .ToList();
+
+    private IEnumerable<TeachingAssignment> FilteredList
+        => _onlyUnassigned ? _assignments.Where(a => !a.IsTeacherAssigned) : _assignments;
+
+    private bool _lockAllClasses;
+
+    private bool IsAssignmentLocked(TeachingAssignment pc)
+        => pc.IsYearPlanLocked || _lockAllClasses || _lockedClassIds.Contains(pc.ClassGroupId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthTask is not null)
+        {
+            var st = await AuthTask;
+            _role = ThongTinNguoiDungHelper.LayVaiTro(st.User);
+            _myDeptId = ThongTinNguoiDungHelper.LayMaKhoa(st.User);
+        }
+        _canEdit = _role is UserRole.Admin or UserRole.Khoa;
+        _selectedDeptId = _role == UserRole.Khoa && _myDeptId.HasValue ? _myDeptId.Value : 0;
+
+        _terms = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+        _departments = await DichVuDanhMuc.LayDanhSachKhoaAsync();
+        _teachers = await DichVuDanhMuc.LayDanhSachGiaoVienAsync();
+        var cur = _terms.FirstOrDefault(t => t.IsCurrent) ?? _terms.FirstOrDefault();
+        if (cur is not null)
+        {
+            _termId = cur.Id;
+            await TaiDuLieuAsync();
+        }
+    }
+
+    private async Task TaiDuLieuAsync()
+    {
+        _progressList = await DichVuTienTrinh.LayTienDoPhanCongKhoaAsync(_termId);
+        int? deptParam = _role == UserRole.Khoa ? _myDeptId : (_selectedDeptId > 0 ? _selectedDeptId : null);
+        _assignments = await DichVuTienTrinh.LayPhanCongTheoKhoaAsync(_termId, deptParam);
+        _teacherPeriodLoad = _assignments
+            .Where(a => a.IsTeacherAssigned && a.TeacherId > 0)
+            .GroupBy(a => a.TeacherId)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.TotalPeriods));
+
+        _lockedClassIds.Clear();
+        _lockAllClasses = false;
+        var plans = await DichVuTienTrinh.LayDanhSachDotAsync(_termId);
+        foreach (var p in plans.Where(x => x.IsTeacherAssignmentLocked))
+        {
+            try
+            {
+                var ids = System.Text.Json.JsonSerializer.Deserialize<List<int>>(p.ClassIdsJson) ?? new();
+                if (ids.Count == 0) _lockAllClasses = true;
+                else foreach (var id in ids) _lockedClassIds.Add(id);
+            }
+            catch { _lockAllClasses = true; }
+        }
+    }
+
+    private async Task LuuPhanCongGvAsync(TeachingAssignment pc)
+    {
+        var res = await DichVuTienTrinh.LuuPhanCongGiaoVienKhoaAsync(pc.Id, pc.TeacherId);
+        _ok = res.ThanhCong;
+        _msg = res.ThongBao;
+        ThongBaoRadzen.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error,
+            _ok ? "Đã lưu phân công" : "Lỗi phân công", _msg);
+        await TaiDuLieuAsync();
+    }
+}

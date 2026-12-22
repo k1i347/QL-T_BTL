@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+.vs/
+QLDaoTao.Api/ai-chat-history.json
+QLDaoTao.Api/ollama-endpoint.json
+QLDaoTao.Api/mcp-servers.json
+QLDaoTao.Api/wwwroot/uploads/
+*.user
+Database/Backups/
+KE_HOACH_CAI_TIEN_QLDAOTAO_AI_AGENT.md
+design-system/

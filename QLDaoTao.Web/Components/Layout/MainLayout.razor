@@ -1,0 +1,167 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject DichVuQuyTrinhThoiKhoaBieu DichVuQuyTrinh
+@inject TrangThaiThongBaoService ThongBaoState
+@inject ApiClient Api
+@inject NavigationManager DieuHuong
+
+<RadzenComponents />
+
+<AuthorizeView>
+    <Authorized>
+        <RadzenLayout Style="min-height:100vh;">
+            <RadzenHeader>
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" class="rz-px-3" Style="height:56px; border-bottom:1px solid var(--rz-base-300);">
+                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.65rem" Style="min-width:0;">
+                        <RadzenSidebarToggle Click="@(() => _sidebarExpanded = !_sidebarExpanded)" aria-label="Thu gọn hoặc mở rộng menu" />
+                        <RadzenBreadCrumb Style="margin:0;">
+                            <RadzenBreadCrumbItem Path="/" Text="Trang chủ" />
+                            @if (!string.IsNullOrEmpty(DuongDanHienTai))
+                            {
+                                <RadzenBreadCrumbItem Text="@TieuDeTrangHienTai" />
+                            }
+                        </RadzenBreadCrumb>
+                    </RadzenStack>
+                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.6rem" Wrap="FlexWrap.NoWrap">
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0 rz-display-none rz-display-lg-inline mono" Style="color:var(--rz-text-tertiary-color);">
+                            @DateTime.Now.ToString("dd/MM/yyyy")
+                        </RadzenText>
+                        <RadzenAppearanceToggle LightTheme="software" DarkTheme="software-dark" Variant="Variant.Text" />
+                        <RadzenButton Icon="notifications" Variant="Variant.Text" Size="ButtonSize.Small"
+                                      ButtonStyle="@(_soThongBaoChuaDoc > 0 ? ButtonStyle.Warning : ButtonStyle.Secondary)"
+                                      Text="@(_soThongBaoChuaDoc > 0 ? _soThongBaoChuaDoc.ToString() : null)"
+                                      title="Thông báo & Hồ sơ"
+                                      Click='() => DieuHuong.NavigateTo("/profile")' />
+                        <RadzenLink Path="/profile" Style="text-decoration:none; color:inherit;">
+                            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.45rem">
+                                <RadzenBadge BadgeStyle="BadgeStyle.Info" Shade="Shade.Lighter" IsPill="true" Text="@LayNhanVaiTro(context.User)" class="rz-display-none rz-display-md-inline-flex" />
+                                <RadzenBadge BadgeStyle="BadgeStyle.Primary" IsPill="true" Text="@LayChuCaiDauTen(ThongTinNguoiDungHelper.LayHoTen(context.User))" title="@ThongTinNguoiDungHelper.LayHoTen(context.User)" />
+                                <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0 rz-display-none rz-display-xl-inline" Style="font-weight:600;">
+                                    @ThongTinNguoiDungHelper.LayHoTen(context.User)
+                                </RadzenText>
+                            </RadzenStack>
+                        </RadzenLink>
+                        <form method="post" action="/auth/logout" style="margin:0;">
+                            <RadzenButton ButtonType="ButtonType.Submit" Text="Đăng xuất" Icon="logout" ButtonStyle="ButtonStyle.Danger" Variant="Variant.Outlined" Size="ButtonSize.Small" />
+                        </form>
+                    </RadzenStack>
+                </RadzenStack>
+            </RadzenHeader>
+
+            <RadzenSidebar @bind-Expanded="_sidebarExpanded" Responsive="true" Style="width:270px; background:var(--rz-sidebar-background-color);">
+                <NavMenu />
+            </RadzenSidebar>
+
+            <RadzenBody Style="padding:1rem; background:var(--rz-body-background-color);">
+                @Body
+            </RadzenBody>
+
+            <RadzenFooter Style="padding:0.6rem 1rem; font-size:11px; text-align:center; color:var(--rz-text-tertiary-color); background:var(--rz-base-background-color); border-top:1px solid var(--rz-base-300);">
+                <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-text-tertiary-color);">
+                    HỌC VIỆN AN NINH NHÂN DÂN · HỆ THỐNG QUẢN LÝ ĐÀO TẠO & XẾP LỊCH 52 TUẦN (.NET 8 / RADZEN BLAZOR)
+                </RadzenText>
+            </RadzenFooter>
+        </RadzenLayout>
+        @if (context.User.IsInRole("Admin"))
+        {
+            <TroLyLich />
+        }
+    </Authorized>
+    <NotAuthorized>
+        @Body
+    </NotAuthorized>
+</AuthorizeView>
+
+<div id="blazor-error-ui">
+    Đã xảy ra lỗi không mong muốn.
+    <a href="">Tải lại</a>
+    <a class="dismiss">✕</a>
+</div>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? TrangThaiXacThucTask { get; set; }
+
+    private int _soThongBaoChuaDoc;
+    private bool _sidebarExpanded = true;
+
+    private string DuongDanHienTai => DieuHuong.ToBaseRelativePath(DieuHuong.Uri).Split('?')[0].Trim('/');
+
+    private string TieuDeTrangHienTai => DuongDanHienTai switch
+    {
+        "" => "Tổng quan",
+        "lookup" => "Tra cứu Thời khóa biểu (5 góc nhìn)",
+        "exams" => "Lịch thi các lớp",
+        "catalog" => "Quản lý Danh mục & Quan hệ lớp",
+        "training" => "Quản lý đào tạo & CTK",
+        "lessons" => "Quản lý Bài học (CTK Mức 2)",
+        "workflow" => "Tiến trình Xếp TKB (7 bước)",
+        "year-plan" => "Phân năm & Ghép/Tách lớp",
+        "department-assign" => "Khoa phân công Giảng viên",
+        "feasibility" => "Đánh giá Độ khả thi TKB",
+        "scheduler" => "Xếp lịch Tự động",
+        "timetable-manage" => "Xếp thủ công & Sửa lịch",
+        "room-manage" => "Sửa lịch phòng học",
+        "requests" => "Trung tâm Đề xuất",
+        "schedule-changes" => "Đổi lịch giảng dạy (2 cấp)",
+        "room-bookings" => "Đăng ký mượn phòng (2 cấp)",
+        "approvals" => "Phê duyệt & Ký số",
+        "rooms" => "Lịch hội trường",
+        "event-report" => "Thống kê sự kiện đột xuất",
+        "emergency" => "Sự kiện đột xuất & Học bù",
+        "analytics" => "Thống kê Tần suất & Mật độ",
+        "reports" => "Báo cáo tổng kết & Xuất PDF",
+        "users" => "Người dùng & Phân quyền",
+        "ai-history" => "Trò chuyện với AI",
+        "profile" => "Hồ sơ & Thông báo",
+        _ => "Hệ thống đào tạo"
+    };
+
+    protected override void OnInitialized()
+    {
+        ThongBaoState.OnThayDoi += TaiSoThongBaoAsync;
+        Api.OnUnauthorized += XuLyHetPhien;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await TaiSoThongBaoAsync();
+    }
+
+    private async Task TaiSoThongBaoAsync()
+    {
+        if (TrangThaiXacThucTask is null) return;
+        try
+        {
+            var trangThai = await TrangThaiXacThucTask;
+            if (trangThai.User.Identity?.IsAuthenticated == true)
+            {
+                _soThongBaoChuaDoc = await DichVuQuyTrinh.LaySoThongBaoChuaDocAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch { }
+    }
+
+    private void XuLyHetPhien()
+    {
+        InvokeAsync(() => DieuHuong.NavigateTo("/login?error=" + Uri.EscapeDataString("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."), forceLoad: true));
+    }
+
+    public void Dispose()
+    {
+        ThongBaoState.OnThayDoi -= TaiSoThongBaoAsync;
+        Api.OnUnauthorized -= XuLyHetPhien;
+    }
+
+    private static string LayNhanVaiTro(System.Security.Claims.ClaimsPrincipal nguoiDung)
+        => ThongTinNguoiDungHelper.LayVaiTro(nguoiDung).ToLabel();
+
+    private static string LayChuCaiDauTen(string hoTen)
+    {
+        var cacTu = hoTen.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (cacTu.Length == 0) return "ND";
+        if (cacTu.Length == 1) return cacTu[0][..Math.Min(2, cacTu[0].Length)].ToUpperInvariant();
+        return $"{cacTu[^2][0]}{cacTu[^1][0]}".ToUpperInvariant();
+    }
+}

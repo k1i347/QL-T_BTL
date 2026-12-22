@@ -1,0 +1,164 @@
+@inject AuthenticationStateProvider AuthStateProvider
+@inject DichVuQuanLyDanhMuc DichVuDanhMuc
+@inject DichVuDoiLichVaMuonPhong DichVuOps
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.65rem" class="rz-p-3" Style="border-bottom:1px solid rgba(255,255,255,0.1);">
+    <RadzenImage Path="/images/logo-hvannd.png" AlternateText="Logo Học viện An ninh nhân dân" Style="width:40px; height:40px; border-radius:50%; object-fit:cover; border:2px solid var(--rz-secondary); flex-shrink:0;" />
+    <RadzenStack Gap="0">
+        <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-m-0" Style="color:var(--p-white); font-weight:700; letter-spacing:0.02em;">QUẢN LÝ ĐÀO TẠO</RadzenText>
+        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--surface-brand-accent); font-size:10.5px;">HỌC VIỆN AN NINH NHÂN DÂN</RadzenText>
+    </RadzenStack>
+</RadzenStack>
+
+@if (_roleLoaded)
+{
+    <RadzenStack class="rz-px-3 rz-py-2" Style="border-bottom:1px solid rgba(255,255,255,0.08);">
+        <RadzenBadge BadgeStyle="BadgeStyle.Warning" Shade="Shade.Dark" IsPill="true" Text="@_role.ToLabel()" Style="width:100%; justify-content:center; font-size:11px;" />
+    </RadzenStack>
+}
+
+<RadzenPanelMenu Multiple="true" Style="background:transparent;">
+    @if (!_roleLoaded)
+    {
+        <RadzenPanelMenuItem Text="Trang chủ" Icon="home" Path="/" />
+    }
+    else if (_role == UserRole.Admin)
+    {
+        <RadzenPanelMenuItem Text="Tổng quan & Tra cứu" Icon="dashboard" Expanded="true">
+            <RadzenPanelMenuItem Text="Trang chủ" Icon="home" Path="/" />
+            <RadzenPanelMenuItem Text="Tra cứu TKB (5 góc nhìn)" Icon="calendar_month" Path="/lookup" />
+            <RadzenPanelMenuItem Text="Lịch hội trường / Tòa nhà" Icon="apartment" Path="/rooms" />
+            <RadzenPanelMenuItem Text="Lịch thi kết thúc" Icon="quiz" Path="/exams" />
+        </RadzenPanelMenuItem>
+        <RadzenPanelMenuItem Text="I. Dữ liệu nền & CTK" Icon="folder_open" Expanded="true">
+            <RadzenPanelMenuItem Text="Danh mục & Quan hệ lớp" Icon="category" Path="/catalog" />
+            <RadzenPanelMenuItem Text="CTK, Chốt CTK & Nghỉ riêng" Icon="menu_book" Path="/training" />
+            <RadzenPanelMenuItem Text="Bài học chi tiết (Mức 2)" Icon="article" Path="/lessons" />
+        </RadzenPanelMenuItem>
+        <RadzenPanelMenuItem Text="II. Tiến trình Xếp TKB (1→7)" Icon="account_tree" Expanded="true">
+            <RadzenPanelMenuItem Text="1. Khởi tạo đợt TKB" Icon="flag" Path="/workflow" />
+            <RadzenPanelMenuItem Text="2. Phân năm & Ghép/Tách" Icon="call_split" Path="/year-plan" />
+            <RadzenPanelMenuItem Text="3. Theo dõi Khoa phân GV" Icon="group_add" Path="/department-assign" />
+            <RadzenPanelMenuItem Text="4. Đánh giá Độ khả thi" Icon="analytics" Path="/feasibility" />
+            <RadzenPanelMenuItem Text="5. Xếp lịch tự động" Icon="auto_awesome" Path="/scheduler" />
+            <RadzenPanelMenuItem Text="6. Xếp thủ công & Sửa lịch" Icon="edit_calendar" Path="/timetable-manage" />
+            <RadzenPanelMenuItem Text="7. Báo cáo & Ký số PDF" Icon="picture_as_pdf" Path="/reports" />
+        </RadzenPanelMenuItem>
+        <RadzenPanelMenuItem Text="III. Vận hành & Phê duyệt" Icon="gavel" Expanded="true">
+            <RadzenPanelMenuItem Text="Sửa lịch phòng học" Icon="meeting_room" Path="/room-manage" />
+            <RadzenPanelMenuItem Text="Điều chỉnh & Học bù" Icon="event_repeat" Path="/emergency" />
+            <RadzenPanelMenuItem Text="@(_pendingTotal > 0 ? $"Duyệt đổi lịch & phòng ({_pendingTotal})" : "Duyệt đổi lịch & mượn phòng")" Icon="swap_horiz" Path="/requests" />
+            <RadzenPanelMenuItem Text="Trung tâm phê duyệt" Icon="verified_user" Path="/approvals" />
+        </RadzenPanelMenuItem>
+        <RadzenPanelMenuItem Text="IV. Thống kê & Hệ thống" Icon="settings" Expanded="false">
+            <RadzenPanelMenuItem Text="Thống kê Tần suất & Mật độ" Icon="bar_chart" Path="/analytics" />
+            <RadzenPanelMenuItem Text="Thống kê sự kiện đột xuất" Icon="warning" Path="/event-report" />
+            <RadzenPanelMenuItem Text="Người dùng & Phân quyền" Icon="manage_accounts" Path="/users" />
+            <RadzenPanelMenuItem Text="Trò chuyện với AI" Icon="smart_toy" Path="/ai-history" />
+            <RadzenPanelMenuItem Text="Hồ sơ & Thông báo" Icon="person" Path="/profile" />
+        </RadzenPanelMenuItem>
+    }
+    else if (_role == UserRole.LanhDao)
+    {
+        <RadzenPanelMenuItem Text="Tổng quan & Tra cứu" Icon="dashboard" Expanded="true">
+            <RadzenPanelMenuItem Text="Trang chủ" Icon="home" Path="/" />
+            <RadzenPanelMenuItem Text="Tra cứu TKB (5 góc nhìn)" Icon="calendar_month" Path="/lookup" />
+            <RadzenPanelMenuItem Text="Lịch hội trường / Tòa nhà" Icon="apartment" Path="/rooms" />
+            <RadzenPanelMenuItem Text="Lịch thi kết thúc" Icon="quiz" Path="/exams" />
+        </RadzenPanelMenuItem>
+        <RadzenPanelMenuItem Text="Phê duyệt & Ký công bố" Icon="verified_user" Expanded="true">
+            <RadzenPanelMenuItem Text="Trung tâm phê duyệt" Icon="fact_check" Path="/approvals" />
+            <RadzenPanelMenuItem Text="@(_pendingTotal > 0 ? $"Duyệt đổi lịch & phòng ({_pendingTotal})" : "Duyệt đổi lịch & mượn phòng")" Icon="swap_horiz" Path="/requests" />
+            <RadzenPanelMenuItem Text="Báo cáo & Ký số PDF" Icon="picture_as_pdf" Path="/reports" />
+        </RadzenPanelMenuItem>
+        <RadzenPanelMenuItem Text="Giám sát & Cá nhân" Icon="monitoring" Expanded="true">
+            <RadzenPanelMenuItem Text="Tiến trình đợt TKB" Icon="account_tree" Path="/workflow" />
+            <RadzenPanelMenuItem Text="Đánh giá Độ khả thi" Icon="analytics" Path="/feasibility" />
+            <RadzenPanelMenuItem Text="Thống kê Tần suất & Mật độ" Icon="bar_chart" Path="/analytics" />
+            <RadzenPanelMenuItem Text="Thống kê sự kiện đột xuất" Icon="warning" Path="/event-report" />
+            <RadzenPanelMenuItem Text="Hồ sơ & Thông báo" Icon="person" Path="/profile" />
+        </RadzenPanelMenuItem>
+    }
+    else if (_role == UserRole.Khoa)
+    {
+        <RadzenPanelMenuItem Text="Tổng quan & Tra cứu" Icon="dashboard" Expanded="true">
+            <RadzenPanelMenuItem Text="Trang chủ Khoa" Icon="home" Path="/" />
+            <RadzenPanelMenuItem Text="Tra cứu TKB Khoa" Icon="calendar_month" Path="/lookup" />
+            <RadzenPanelMenuItem Text="Lịch hội trường / Tòa nhà" Icon="apartment" Path="/rooms" />
+            <RadzenPanelMenuItem Text="Lịch thi kết thúc" Icon="quiz" Path="/exams" />
+        </RadzenPanelMenuItem>
+        <RadzenPanelMenuItem Text="Nghiệp vụ Khoa (Cấp 1)" Icon="school" Expanded="true">
+            <RadzenPanelMenuItem Text="Khoa phân công GV" Icon="group_add" Path="/department-assign" />
+            <RadzenPanelMenuItem Text="Quản lý Bài học (Mức 2)" Icon="article" Path="/lessons" />
+            <RadzenPanelMenuItem Text="@(_pendingTotal > 0 ? $"Đổi lịch & Duyệt C1 ({_pendingTotal})" : "Đổi lịch, Mượn phòng & Duyệt C1")" Icon="swap_horiz" Path="/requests" />
+        </RadzenPanelMenuItem>
+        <RadzenPanelMenuItem Text="Theo dõi & Cá nhân" Icon="monitoring" Expanded="true">
+            <RadzenPanelMenuItem Text="Tiến trình đợt TKB" Icon="account_tree" Path="/workflow" />
+            <RadzenPanelMenuItem Text="Đánh giá Độ khả thi" Icon="analytics" Path="/feasibility" />
+            <RadzenPanelMenuItem Text="Thống kê Tần suất Khoa" Icon="bar_chart" Path="/analytics" />
+            <RadzenPanelMenuItem Text="Hồ sơ & Thông báo" Icon="person" Path="/profile" />
+        </RadzenPanelMenuItem>
+    }
+    else if (_role == UserRole.GiaoVien)
+    {
+        <RadzenPanelMenuItem Text="Lịch giảng dạy & Coi thi" Icon="calendar_month" Expanded="true">
+            <RadzenPanelMenuItem Text="Trang chủ" Icon="home" Path="/" />
+            <RadzenPanelMenuItem Text="Lịch dạy cá nhân (52 tuần)" Icon="schedule" Path="/lookup" />
+            <RadzenPanelMenuItem Text="Lịch thi & Coi thi" Icon="quiz" Path="/exams" />
+            <RadzenPanelMenuItem Text="Lịch hội trường / Tòa nhà" Icon="apartment" Path="/rooms" />
+        </RadzenPanelMenuItem>
+        <RadzenPanelMenuItem Text="Đề xuất & Đăng ký" Icon="swap_horiz" Expanded="true">
+            <RadzenPanelMenuItem Text="Xin đổi lịch & Mượn phòng" Icon="edit_calendar" Path="/requests" />
+            <RadzenPanelMenuItem Text="Đăng ký Lịch bận cá nhân" Icon="event_busy" Path="/training" />
+            <RadzenPanelMenuItem Text="Theo dõi lịch học bù" Icon="event_repeat" Path="/emergency" />
+        </RadzenPanelMenuItem>
+        <RadzenPanelMenuItem Text="Cá nhân" Icon="person" Expanded="true">
+            <RadzenPanelMenuItem Text="Hồ sơ & Thông báo" Icon="notifications" Path="/profile" />
+        </RadzenPanelMenuItem>
+    }
+    else
+    {
+        <RadzenPanelMenuItem Text="Lịch học & Lịch thi" Icon="calendar_month" Expanded="true">
+            <RadzenPanelMenuItem Text="Trang chủ" Icon="home" Path="/" />
+            <RadzenPanelMenuItem Text="Thời khóa biểu lớp (52 tuần)" Icon="schedule" Path="/lookup" />
+            <RadzenPanelMenuItem Text="Lịch thi kết thúc" Icon="quiz" Path="/exams" />
+            <RadzenPanelMenuItem Text="Lịch hội trường / Tòa nhà" Icon="apartment" Path="/rooms" />
+        </RadzenPanelMenuItem>
+        <RadzenPanelMenuItem Text="Đề xuất & Cá nhân" Icon="person" Expanded="true">
+            <RadzenPanelMenuItem Text="Xin đổi lịch & Mượn phòng" Icon="swap_horiz" Path="/requests" />
+            <RadzenPanelMenuItem Text="Hồ sơ & Thông báo" Icon="notifications" Path="/profile" />
+        </RadzenPanelMenuItem>
+    }
+</RadzenPanelMenu>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthStateTask { get; set; }
+
+    private UserRole _role = UserRole.SinhVien;
+    private bool _roleLoaded;
+    private int _pendingTotal;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            var st = AuthStateTask is not null
+                ? await AuthStateTask
+                : await AuthStateProvider.GetAuthenticationStateAsync();
+            _role = ThongTinNguoiDungHelper.LayVaiTro(st.User);
+            _roleLoaded = true;
+
+            if (_role is UserRole.Admin or UserRole.LanhDao or UserRole.Khoa)
+            {
+                var terms = await DichVuDanhMuc.LayDanhSachNamHocAsync();
+                var cur = terms.FirstOrDefault(t => t.IsCurrent) ?? terms.FirstOrDefault();
+                if (cur is not null)
+                {
+                    var counts = await DichVuOps.LaySoLuongChoDuyetAsync(cur.Id);
+                    _pendingTotal = counts.Tong;
+                }
+            }
+        }
+        catch { }
+    }
+}

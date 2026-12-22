@@ -1,0 +1,119 @@
+@inject DichVuQuanLyDanhMuc Catalog
+@inject NotificationService Notify
+
+<RadzenStack Gap="0.75rem">
+    <RadzenRow Gap="0.75rem">
+        <RadzenColumn Size="12" SizeMD="6">
+            <RadzenFormField Text="Lấy từ năm học nguồn" Variant="Variant.Outlined" Style="width:100%;">
+                <RadzenDropDown TValue="int" Data="@Terms" TextProperty="TenHienThi" ValueProperty="Id" @bind-Value="_sourceTermId" @bind-Value:after="ChonNamNguon" Style="width:100%;" />
+            </RadzenFormField>
+        </RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="6">
+            <RadzenFormField Text="Niên khóa mới" Variant="Variant.Outlined" Style="width:100%;">
+                <RadzenTextBox @bind-Value="_academicYear" Placeholder="2027-2028" Style="width:100%;" />
+            </RadzenFormField>
+        </RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="6">
+            <RadzenFormField Text="Tên năm học / học kỳ" Variant="Variant.Outlined" Style="width:100%;">
+                <RadzenTextBox @bind-Value="_name" Placeholder="Năm học 2027–2028" Style="width:100%;" />
+            </RadzenFormField>
+        </RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="6">
+            <RadzenFormField Text="Tổng số tuần" Variant="Variant.Outlined" Style="width:100%;">
+                <RadzenNumeric TValue="int" @bind-Value="_totalWeeks" @bind-Value:after="CapNhatNgayKetThuc" Min="1" Max="60" Style="width:100%;" />
+            </RadzenFormField>
+        </RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="6">
+            <RadzenFormField Text="Ngày bắt đầu" Variant="Variant.Outlined" Style="width:100%;">
+                <RadzenDatePicker TValue="DateTime" @bind-Value="_startDate" @bind-Value:after="CapNhatNgayKetThuc" DateFormat="dd/MM/yyyy" Style="width:100%;" />
+            </RadzenFormField>
+        </RadzenColumn>
+        <RadzenColumn Size="12" SizeMD="6">
+            <RadzenFormField Text="Ngày kết thúc" Variant="Variant.Outlined" Style="width:100%;">
+                <RadzenDatePicker TValue="DateTime" @bind-Value="_endDate" DateFormat="dd/MM/yyyy" Style="width:100%;" />
+            </RadzenFormField>
+        </RadzenColumn>
+        <RadzenColumn Size="12">
+            <RadzenCheckBox TValue="bool" @bind-Value="_isCurrent" Name="chkCur" />
+            <RadzenLabel Text=" Đặt làm năm học hiện tại" Component="chkCur" class="rz-ml-2" />
+        </RadzenColumn>
+    </RadzenRow>
+
+    <RadzenFieldset Text="Dữ liệu kế thừa">
+        <RadzenRow Gap="0.5rem">
+            <RadzenColumn Size="12" SizeSM="6"><RadzenCheckBox TValue="bool" @bind-Value="_copyConfig" Name="chkCfg" /><RadzenLabel Text=" Cấu hình khung giờ" Component="chkCfg" class="rz-ml-2" /></RadzenColumn>
+            <RadzenColumn Size="12" SizeSM="6"><RadzenCheckBox TValue="bool" @bind-Value="_copyPhases" Name="chkPh" /><RadzenLabel Text=" Các đợt học" Component="chkPh" class="rz-ml-2" /></RadzenColumn>
+            <RadzenColumn Size="12" SizeSM="6"><RadzenCheckBox TValue="bool" @bind-Value="_copyPrograms" Name="chkCtk" /><RadzenLabel Text=" Chương trình đào tạo" Component="chkCtk" class="rz-ml-2" /></RadzenColumn>
+            <RadzenColumn Size="12" SizeSM="6"><RadzenCheckBox TValue="bool" @bind-Value="_copyAssignments" Name="chkPc" /><RadzenLabel Text=" Phân công giảng dạy" Component="chkPc" class="rz-ml-2" /></RadzenColumn>
+            <RadzenColumn Size="12" SizeSM="6"><RadzenCheckBox TValue="bool" @bind-Value="_copyHolidays" Name="chkNl" /><RadzenLabel Text=" Ngày nghỉ lễ (chờ duyệt lại)" Component="chkNl" class="rz-ml-2" /></RadzenColumn>
+            <RadzenColumn Size="12" SizeSM="6"><RadzenCheckBox TValue="bool" @bind-Value="_copyPublished" Name="chkLich" /><RadzenLabel Text=" Sao chép lịch đã công bố (dự thảo)" Component="chkLich" class="rz-ml-2" /></RadzenColumn>
+        </RadzenRow>
+    </RadzenFieldset>
+
+    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
+        <RadzenButton Text="Đóng" ButtonStyle="ButtonStyle.Light" Click="() => OnClose.InvokeAsync()" Disabled="@_saving" />
+        <RadzenButton Text="Khởi tạo năm học" Icon="add" ButtonStyle="ButtonStyle.Primary" Click="Save" IsBusy="_saving" />
+    </RadzenStack>
+</RadzenStack>
+
+@code {
+    [Parameter] public List<AcademicTerm> Terms { get; set; } = new();
+    [Parameter] public EventCallback<AcademicTerm> OnCreated { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private int _sourceTermId;
+    private string _academicYear = "";
+    private string _name = "";
+    private DateTime _startDate;
+    private DateTime _endDate;
+    private int _totalWeeks = 52;
+    private bool _isCurrent;
+    private bool _copyConfig = true;
+    private bool _copyPhases = true;
+    private bool _copyPrograms = true;
+    private bool _copyAssignments;
+    private bool _copyHolidays;
+    private bool _copyPublished;
+    private bool _saving;
+
+    protected override void OnInitialized()
+    {
+        _sourceTermId = Terms.FirstOrDefault(x => x.IsCurrent)?.Id ?? Terms.FirstOrDefault()?.Id ?? 0;
+        ChonNamNguon();
+    }
+
+    private void ChonNamNguon()
+    {
+        var source = Terms.FirstOrDefault(t => t.Id == _sourceTermId);
+        if (source is null) return;
+        _totalWeeks = source.TotalWeeks;
+        _startDate = HienThiNhanTiengViet.ThuHaiTuNgay(source.EndDate.AddDays(1));
+        CapNhatNgayKetThuc();
+        _academicYear = $"{_startDate.Year}-{_startDate.Year + 1}";
+        _name = $"Năm học {_academicYear}";
+    }
+
+    private void CapNhatNgayKetThuc()
+    {
+        _endDate = _startDate.AddDays(_totalWeeks * 7 - 1);
+    }
+
+    private async Task Save()
+    {
+        if (_saving) return;
+        _saving = true;
+        try
+        {
+            var (kq, newTerm) = await Catalog.TaoNamHocTuNamCuAsync(
+                _sourceTermId, _academicYear, _name, _startDate, _endDate, _totalWeeks,
+                _isCurrent, _copyConfig, _copyPhases, _copyPrograms, _copyAssignments, _copyHolidays, _copyPublished);
+            if (newTerm is null)
+            {
+                Notify.Notify(NotificationSeverity.Error, "Lỗi khởi tạo", kq.ThongBao);
+                return;
+            }
+            await OnCreated.InvokeAsync(newTerm);
+        }
+        finally { _saving = false; }
+    }
+}

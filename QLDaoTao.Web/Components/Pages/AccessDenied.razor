@@ -1,0 +1,21 @@
+@page "/access-denied"
+@attribute [AllowAnonymous]
+@inject NavigationManager Nav
+
+<PageTitle>Không có quyền truy cập</PageTitle>
+
+<RadzenStack AlignItems="AlignItems.Center" JustifyContent="JustifyContent.Center" Style="min-height:60vh; padding:2rem;">
+    <RadzenCard Variant="Variant.Outlined" Style="max-width:480px; width:100%; text-align:center; padding:2rem;">
+        <RadzenStack AlignItems="AlignItems.Center" Gap="0.9rem">
+            <RadzenIcon Icon="lock" Style="font-size:3rem; color:var(--rz-danger);" />
+            <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Không có quyền truy cập" class="rz-m-0" Style="font-weight:800; color:var(--rz-primary-dark);" />
+            <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0" Style="color:var(--rz-text-secondary-color);">
+                Tài khoản hiện tại không đủ phân quyền để mở trang này. Vui lòng quay về Trang chủ hoặc liên hệ Phòng Quản lý đào tạo nếu cần cấp quyền.
+            </RadzenText>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" class="rz-mt-2">
+                <RadzenButton Text="Quay về Trang chủ" Icon="home" ButtonStyle="ButtonStyle.Primary" Click='() => Nav.NavigateTo("/")' />
+                <RadzenButton Text="Đăng nhập tài khoản khác" Icon="login" ButtonStyle="ButtonStyle.Light" Click='() => Nav.NavigateTo("/login")' />
+            </RadzenStack>
+        </RadzenStack>
+    </RadzenCard>
+</RadzenStack>

@@ -1,0 +1,261 @@
+﻿@page "/rooms"
+@attribute [Authorize]
+@inject DichVuQuanLyDanhMuc Catalog
+@inject DichVuTraCuuVaBaoCao Reports
+@inject DichVuXepLichTuDong Scheduler
+@inject NavigationManager Nav
+
+<PageTitle>Lịch hội trường</PageTitle>
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
+    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Lịch hội trường" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+        <RadzenDropDown TValue="int" Data="@terms" TextProperty="TenHienThi" ValueProperty="Id" @bind-Value="termId" Change="@(_ => Load())" Style="width:220px;" />
+        <RadzenDropDown TValue="int" Data="@WeekOptions" TextProperty="Label" ValueProperty="Week" @bind-Value="week" Style="width:120px;" />
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.3rem">
+            <RadzenSwitch TValue="bool" @bind-Value="hideEmptyRooms" Name="swHideEmpty" />
+            <RadzenLabel Text="Ẩn phòng trống" Component="swHideEmpty" Style="font-size:0.85rem;" />
+        </RadzenStack>
+        @if (data?.PhienBanLich != null)
+        {
+            <RadzenLink Path="@($"/api/export/rooms?termId={termId}&week={week}&versionId={data.PhienBanLich.Id}")" Target="_blank" Style="text-decoration:none;">
+                <RadzenButton Text="Xuất PDF lịch hội trường" Icon="download" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" />
+            </RadzenLink>
+        }
+    </RadzenStack>
+</RadzenStack>
+
+@if (_dangTai)
+{
+    <RadzenCard Variant="Variant.Outlined" class="rz-p-4">
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.6rem">
+            <RadzenProgressBarCircular ShowValue="false" Mode="ProgressBarMode.Indeterminate" Size="ProgressBarCircularSize.Small" />
+            <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0">Đang tải dữ liệu lịch hội trường...</RadzenText>
+        </RadzenStack>
+    </RadzenCard>
+}
+else if (data?.PhienBanLich != null)
+{
+    @if (coQuyenQuanLyHoacDuyet)
+    {
+        <RadzenAccordion class="rz-mb-3">
+            <Items>
+                <RadzenAccordionItem Text="@($"Tìm nhanh phòng / hội trường trống (Tuần {week}) — {FreeRooms.Count} / {rooms.Count} phòng trống")" Icon="search">
+                    <RadzenRow Gap="0.6rem" AlignItems="AlignItems.End" class="rz-mb-3">
+                        <RadzenColumn Size="12" SizeSM="6" SizeMD="3">
+                            <RadzenFormField Text="Thứ" Variant="Variant.Outlined" Style="width:100%;">
+                                <RadzenDropDown TValue="int" Data="@DayOptions" TextProperty="Label" ValueProperty="Day" @bind-Value="findDay" Style="width:100%;" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn Size="12" SizeSM="6" SizeMD="4">
+                            <RadzenFormField Text="Khung ca / tiết" Variant="Variant.Outlined" Style="width:100%;">
+                                <RadzenDropDown TValue="string" Data="@ShiftOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="findShift" Style="width:100%;" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn Size="6" SizeMD="2">
+                            <RadzenFormField Text="Sức chứa ≥" Variant="Variant.Outlined" Style="width:100%;">
+                                <RadzenNumeric TValue="int" Min="0" Max="1000" Step="10" @bind-Value="minCapacity" Style="width:100%;" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                        <RadzenColumn Size="6" SizeMD="3">
+                            <RadzenFormField Text="Loại phòng" Variant="Variant.Outlined" Style="width:100%;">
+                                <RadzenDropDown TValue="string" Data="@RoomTypeOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="roomTypeFilter" AllowClear="true" Placeholder="-- Tất cả --" Style="width:100%;" />
+                            </RadzenFormField>
+                        </RadzenColumn>
+                    </RadzenRow>
+
+                    @if (!string.IsNullOrEmpty(BlockedHolidayNotice))
+                    {
+                        <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-2">
+                            Ngày đang chọn trùng lịch sự kiện/nghỉ toàn trường: <b>@BlockedHolidayNotice</b> (các phòng bên dưới vẫn đang trống để dùng cho hội nghị/nhiệm vụ đột xuất).
+                        </RadzenAlert>
+                    }
+
+                    @if (FreeRooms.Count == 0)
+                    {
+                        <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">Không còn phòng/hội trường trống nào phù hợp điều kiện lọc trong khung giờ này.</RadzenAlert>
+                    }
+                    else
+                    {
+                        <RadzenDataGrid TItem="Room" Data="@FreeRooms" AllowPaging="true" PageSize="10" Density="Density.Compact">
+                            <Columns>
+                                <RadzenDataGridColumn TItem="Room" Property="Code" Title="Mã phòng" Width="110px"><Template Context="r"><b>@r.Code</b></Template></RadzenDataGridColumn>
+                                <RadzenDataGridColumn TItem="Room" Property="Name" Title="Tên phòng / Hội trường" />
+                                <RadzenDataGridColumn TItem="Room" Property="Building" Title="Tòa nhà" Width="120px"><Template Context="r">@(string.IsNullOrWhiteSpace(r.Building) ? "—" : r.Building)</Template></RadzenDataGridColumn>
+                                <RadzenDataGridColumn TItem="Room" Property="Capacity" Title="Sức chứa" Width="110px"><Template Context="r"><RadzenBadge BadgeStyle="BadgeStyle.Success" Text="@($"{r.Capacity} chỗ")" /></Template></RadzenDataGridColumn>
+                                <RadzenDataGridColumn TItem="Room" Title="Loại phòng" Width="140px"><Template Context="r"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@r.RoomType.ToLabel()" /></Template></RadzenDataGridColumn>
+                                <RadzenDataGridColumn TItem="Room" Title="Thao tác" Visible="@isAdmin" Width="140px">
+                                    <Template Context="r"><RadzenButton Text="Khóa phòng" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click='() => Nav.NavigateTo("/training")' /></Template>
+                                </RadzenDataGridColumn>
+                            </Columns>
+                        </RadzenDataGrid>
+                    }
+                </RadzenAccordionItem>
+            </Items>
+        </RadzenAccordion>
+    }
+    <LuoiPhong Slots="data.DanhSachBuoiHoc" Rooms="DisplayRooms" Week="week" Term="data.NamHoc!" FormStyle="true" Version="data.PhienBanLich" RoomClosures="@(bc?.RoomClosures ?? new List<RoomClosure>())" />
+}
+else
+{
+    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
+        Năm học này chưa có Thời khóa biểu được công bố chính thức nên chưa có lịch hội trường / tòa nhà.
+    </RadzenAlert>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? Auth { get; set; }
+    private record WeekOpt(int Week, string Label);
+    private record DayOpt(int Day, string Label);
+    private record StrOpt(string Value, string Label);
+
+    private int termId, week = 1, totalWeeks = 52;
+    private int findDay = 2, minCapacity;
+    private string findShift = "morning";
+    private string? roomTypeFilter;
+    private bool isAdmin, coQuyenQuanLyHoacDuyet, hideEmptyRooms, _dangTai = true;
+    private List<AcademicTerm> terms = new();
+    private List<Room> rooms = new();
+    private DuLieuThoiKhoaBieuNam? data;
+    private BoiCanhXepLich? bc;
+
+    private List<WeekOpt> WeekOptions => Enumerable.Range(1, totalWeeks).Select(w => new WeekOpt(w, $"Tuần {w}")).ToList();
+    private List<DayOpt> DayOptions => data?.NamHoc is null
+        ? Enumerable.Range(2, 6).Select(d => new DayOpt(d, HienThiNhanTiengViet.LayTenThu(d))).ToList()
+        : Enumerable.Range(2, 6).Select(d => new DayOpt(d, $"{HienThiNhanTiengViet.LayTenThu(d)} ({DieuChinhLich.Ngay(data.NamHoc, week, d):dd/MM})")).ToList();
+
+    private readonly List<StrOpt> ShiftOptions = new()
+    {
+        new("morning", "Cả buổi Sáng (Tiết 1–4)"),
+        new("afternoon", "Cả buổi Chiều (Tiết 5–8)"),
+        new("s1", "Ca S1 (Tiết 1–2)"),
+        new("s2", "Ca S2 (Tiết 3–4)"),
+        new("c1", "Ca C1 (Tiết 5–6)"),
+        new("c2", "Ca C2 (Tiết 7–8)"),
+        new("allday", "Cả ngày (Tiết 1–8)")
+    };
+
+    private readonly List<StrOpt> RoomTypeOptions = Enum.GetValues<RoomType>().Select(rt => new StrOpt(rt.ToString(), rt.ToLabel())).ToList();
+
+    private List<Room> DisplayRooms
+    {
+        get
+        {
+            if (!hideEmptyRooms || data is null) return rooms;
+            var usedIds = data.DanhSachBuoiHoc
+                .Where(s => s.WeekNumber == week && s.Status != SlotStatus.CancelledByEvent)
+                .Select(s => s.RoomId)
+                .ToHashSet();
+            return rooms.Where(r => usedIds.Contains(r.Id)).ToList();
+        }
+    }
+
+    private (int Start, int Count) ShiftRange => findShift switch
+    {
+        "s1" => (1, 2),
+        "s2" => (3, 2),
+        "c1" => (5, 2),
+        "c2" => (7, 2),
+        "afternoon" => (5, 4),
+        "allday" => (1, 8),
+        _ => (1, 4)
+    };
+
+    private string? BlockedHolidayNotice
+    {
+        get
+        {
+            if (bc is null) return null;
+            var (start, count) = ShiftRange;
+            return BoKiemTraXungDotLich.KiemTraBiChanBoiLichNghi(week, findDay, start, count, bc, out var title) ? title : null;
+        }
+    }
+
+    private List<Room> FreeRooms
+    {
+        get
+        {
+            if (data is null) return new();
+            var (start, count) = ShiftRange;
+            int end = start + count - 1;
+            var busyRoomIds = data.DanhSachBuoiHoc
+                .Where(s => s.Status != SlotStatus.CancelledByEvent
+                         && s.WeekNumber == week
+                         && s.DayOfWeek == findDay
+                         && s.StartPeriod <= end
+                         && start <= s.StartPeriod + s.PeriodCount - 1)
+                .Select(s => s.RoomId)
+                .ToHashSet();
+
+            return rooms
+                .Where(r => r.IsAvailable
+                         && r.Capacity >= minCapacity
+                         && (string.IsNullOrEmpty(roomTypeFilter) || r.RoomType.ToString() == roomTypeFilter)
+                         && !busyRoomIds.Contains(r.Id)
+                         && (bc is null || !bc.PhongBiKhoa(r.Id, week, findDay, start, count)))
+                .OrderBy(r => r.Capacity)
+                .ThenBy(r => r.Code)
+                .ToList();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        terms = await Catalog.LayDanhSachNamHocAsync();
+        var cur = terms.FirstOrDefault(x => x.IsCurrent) ?? terms.FirstOrDefault();
+        termId = cur?.Id ?? 0;
+        if (cur is not null)
+        {
+            int diff = (DateTime.Today - cur.StartDate.Date).Days;
+            week = diff < 0 ? 1 : Math.Clamp(diff / 7 + 1, 1, Math.Max(1, cur.TotalWeeks));
+        }
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        _dangTai = true;
+        try
+        {
+            var (_, role, _, teacher, group) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
+            isAdmin = role == UserRole.Admin;
+            coQuyenQuanLyHoacDuyet = ThongTinNguoiDungHelper.CoQuyenPheDuyet(role);
+            if ((role == UserRole.GiaoVien && teacher == null) || (role == UserRole.SinhVien && group == null)) { data = null; return; }
+            var versionId = await Reports.LayMaPhienBanHienThiAsync(termId, chiLayDaCongBo: true);
+            if (!versionId.HasValue)
+            {
+                data = null;
+                rooms = new();
+                bc = null;
+                return;
+            }
+            data = await Reports.LayDuLieuThoiKhoaBieuNamAsync(
+                termId,
+                maLopHoc: role == UserRole.SinhVien ? group : null,
+                maGiaoVien: role == UserRole.GiaoVien ? teacher : null,
+                maPhienBanCuThe: versionId);
+            if (data?.PhienBanLich?.Status != TimetableStatus.Published)
+            {
+                data = null;
+                rooms = new();
+                bc = null;
+                return;
+            }
+            bc = coQuyenQuanLyHoacDuyet && termId > 0 ? await Scheduler.XayDungBoiCanhXepLichAsync(termId) : null;
+            totalWeeks = Math.Max(1, data.NamHoc?.TotalWeeks ?? 52);
+            if (data.NamHoc is not null)
+            {
+                int diff = (DateTime.Today - data.NamHoc.StartDate.Date).Days;
+                week = diff < 0 ? 1 : Math.Clamp(diff / 7 + 1, 1, totalWeeks);
+            }
+            if (week > totalWeeks) week = 1;
+            rooms = coQuyenQuanLyHoacDuyet
+                ? await Catalog.LayDanhSachPhongHocAsync()
+                : data.DanhSachBuoiHoc.Where(x => x.Room != null && x.Status != SlotStatus.CancelledByEvent).Select(x => x.Room!).DistinctBy(r => r.Id).ToList();
+        }
+        finally
+        {
+            _dangTai = false;
+        }
+    }
+}
