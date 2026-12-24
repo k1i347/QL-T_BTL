@@ -136,7 +136,27 @@ else if (_tabKey == "unavail")
                 <RadzenDataGridColumn TItem="TeacherUnavailability" Title="Ngày bận" Width="195px"><Template Context="lb">@(lb.SpecificDate.HasValue ? $"{lb.SpecificDate.Value:dd/MM/yyyy} ({HienThiNhanTiengViet.LayTenThu(lb.DayOfWeek)})" : $"Hằng tuần · {HienThiNhanTiengViet.LayTenThu(lb.DayOfWeek)}")</Template></RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="TeacherUnavailability" Title="Tiết" Width="95px"><Template Context="lb">Tiết @lb.StartPeriod–@lb.EndPeriod</Template></RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="TeacherUnavailability" Property="Reason" Title="Lý do" />
-                <RadzenDataGridColumn TItem="TeacherUnavailability" Title="Trạng thái" Width="115px"><Template Context="lb"><RadzenBadge BadgeStyle="@(lb.IsApproved ? BadgeStyle.Success : BadgeStyle.Warning)" Text="@(lb.IsApproved ? "Áp dụng" : "Chờ duyệt")" /></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="TeacherUnavailability" Title="Trạng thái" Width="175px">
+                    <Template Context="lb">
+                        @if (lb.IsApproved)
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Áp dụng" />
+                        }
+                        else if (lb.DaBiHuyDuyet)
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="Đã hủy duyệt" />
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-text-secondary-color);">@(lb.NguoiHuyDuyet)@(lb.ThoiGianHuyDuyet.HasValue ? $" · {lb.ThoiGianHuyDuyet.Value.ToLocalTime():dd/MM HH:mm}" : "")</RadzenText>
+                            @if (!string.IsNullOrWhiteSpace(lb.LyDoHuyDuyet))
+                            {
+                                <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-danger);">@lb.LyDoHuyDuyet</RadzenText>
+                            }
+                        }
+                        else
+                        {
+                            <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="Chờ duyệt" />
+                        }
+                    </Template>
+                </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="TeacherUnavailability" Title="Thao tác" Width="260px" Sortable="false">
                     <Template Context="lb">
                         <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" Wrap="FlexWrap.Wrap">
@@ -524,11 +544,85 @@ else if (_tabKey == "expertise" && _laCanBoQuanLy)
 
     private async Task MoHopThoaiLichBanAsync(TeacherUnavailability? src)
     {
+        var cfg = await DichVuDaoTao.LayHoacTaoCauHinhLichAsync(_maNamHocDangChon);
+        int maxTiet = Math.Max(1, cfg.MorningPeriods + cfg.AfternoonPeriods);
         var item = src is null
-            ? new TeacherUnavailability { AcademicTermId = _maNamHocDangChon, TeacherId = _maGiaoVienCuaToi ?? (_danhSachGiaoVien.FirstOrDefault()?.Id ?? 0), SpecificDate = DateTime.Today, StartPeriod = 1, EndPeriod = 4, IsApproved = _laCanBoQuanLy }
-            : new TeacherUnavailability { Id = src.Id, AcademicTermId = src.AcademicTermId, TeacherId = src.TeacherId, DayOfWeek = src.DayOfWeek, SpecificDate = src.SpecificDate ?? DateTime.Today, StartPeriod = src.StartPeriod, EndPeriod = src.EndPeriod, Reason = src.Reason, IsApproved = src.IsApproved };
-        var ok = await Dialogs.OpenAsync(item.Id == 0 ? "Khai báo lịch bận GV" : "Sửa lịch bận GV",
+            ? new TeacherUnavailability { AcademicTermId = _maNamHocDangChon, TeacherId = _maGiaoVienCuaToi ?? (_danhSachGiaoVien.FirstOrDefault()?.Id ?? 0), SpecificDate = DateTime.Today, StartPeriod = 1, EndPeriod = Math.Min(4, maxTiet), IsApproved = _laCanBoQuanLy }
+            : new TeacherUnavailability { Id = src.Id, AcademicTermId = src.AcademicTermId, TeacherId = src.TeacherId, DayOfWeek = src.DayOfWeek, SpecificDate = src.SpecificDate ?? DateTime.Today, StartPeriod = src.StartPeriod, EndPeriod = Math.Min(src.EndPeriod, maxTiet), Reason = src.Reason, IsApproved = src.IsApproved };
+        DateTime? denNgay = item.SpecificDate;
+        string dialogErr = "";
+
+        async Task LuuLichBanTrongDialogAsync(DialogService ds)
+        {
+            dialogErr = "";
+            if (item.StartPeriod < 1 || item.EndPeriod > maxTiet || item.StartPeriod > item.EndPeriod)
+            {
+                dialogErr = $"Khung tiết phải nằm trong khoảng 1–{maxTiet} và tiết bắt đầu ≤ tiết kết thúc.";
+                ds.Refresh();
+                return;
+            }
+            if (!item.SpecificDate.HasValue)
+            {
+                dialogErr = "Vui lòng chọn ngày bận.";
+                ds.Refresh();
+                return;
+            }
+
+            if (item.Id == 0 && denNgay.HasValue && denNgay.Value.Date > item.SpecificDate.Value.Date)
+            {
+                int days = (denNgay.Value.Date - item.SpecificDate.Value.Date).Days + 1;
+                if (days > 31)
+                {
+                    dialogErr = "Chỉ hỗ trợ khai báo tối đa 31 ngày liên tiếp mỗi lần.";
+                    ds.Refresh();
+                    return;
+                }
+                int okCount = 0;
+                for (var d = item.SpecificDate.Value.Date; d <= denNgay.Value.Date; d = d.AddDays(1))
+                {
+                    var clone = new TeacherUnavailability
+                    {
+                        AcademicTermId = item.AcademicTermId,
+                        TeacherId = item.TeacherId,
+                        SpecificDate = d,
+                        DayOfWeek = d.DayOfWeek == System.DayOfWeek.Sunday ? 8 : (int)d.DayOfWeek + 1,
+                        StartPeriod = item.StartPeriod,
+                        EndPeriod = item.EndPeriod,
+                        Reason = item.Reason,
+                        IsApproved = _laCanBoQuanLy
+                    };
+                    var kqDay = await DichVuDaoTao.LuuLichBanGiaoVienAsync(clone);
+                    if (!kqDay.ThanhCong)
+                    {
+                        dialogErr = $"Lỗi ngày {d:dd/MM/yyyy} (đã lưu {okCount} ngày trước đó): {kqDay.ThongBao}";
+                        ds.Refresh();
+                        return;
+                    }
+                    okCount++;
+                }
+                await ThucHienAsync(Task.FromResult(KetQuaXuLy.Ok($"Đã lưu lịch bận cho {okCount} ngày ({item.SpecificDate:dd/MM/yyyy} – {denNgay:dd/MM/yyyy}).")));
+                ds.Close(true);
+                return;
+            }
+
+            item.DayOfWeek = item.SpecificDate.Value.DayOfWeek == System.DayOfWeek.Sunday ? 8 : (int)item.SpecificDate.Value.DayOfWeek + 1;
+            var kq = await DichVuDaoTao.LuuLichBanGiaoVienAsync(item);
+            if (!kq.ThanhCong)
+            {
+                dialogErr = kq.ThongBao;
+                ds.Refresh();
+                return;
+            }
+            await ThucHienAsync(Task.FromResult(kq));
+            ds.Close(true);
+        }
+
+        await Dialogs.OpenAsync(item.Id == 0 ? "Khai báo lịch bận GV" : "Sửa lịch bận GV",
             ds => @<RadzenStack Gap="0.75rem">
+                @if (!string.IsNullOrEmpty(dialogErr))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">@dialogErr</RadzenAlert>
+                }
                 @if (src is { IsApproved: true } && !_laCanBoQuanLy)
                 {
                     <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
@@ -537,21 +631,20 @@ else if (_tabKey == "expertise" && _laCanBoQuanLy)
                 }
                 <RadzenRow Gap="0.6rem">
                     <RadzenColumn Size="12"><RadzenFormField Text="Giảng viên" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_danhSachGiaoVien" TextProperty="FullName" ValueProperty="Id" @bind-Value="item.TeacherId" Disabled="@(!_laCanBoQuanLy && _maGiaoVienCuaToi.HasValue)" Style="width:100%;" /></RadzenFormField></RadzenColumn>
-                    <RadzenColumn Size="6"><RadzenFormField Text="Ngày bận" Variant="Variant.Outlined" Style="width:100%;"><RadzenDatePicker TValue="DateTime?" @bind-Value="item.SpecificDate" DateFormat="dd/MM/yyyy" Style="width:100%;" /></RadzenFormField></RadzenColumn>
-                    <RadzenColumn Size="3"><RadzenFormField Text="Từ tiết" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="12" @bind-Value="item.StartPeriod" Style="width:100%;" /></RadzenFormField></RadzenColumn>
-                    <RadzenColumn Size="3"><RadzenFormField Text="Đến tiết" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="12" @bind-Value="item.EndPeriod" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="@(item.Id == 0 ? "Từ ngày" : "Ngày bận")" Variant="Variant.Outlined" Style="width:100%;"><RadzenDatePicker TValue="DateTime?" @bind-Value="item.SpecificDate" DateFormat="dd/MM/yyyy" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    @if (item.Id == 0)
+                    {
+                        <RadzenColumn Size="6"><RadzenFormField Text="Đến ngày (công tác nhiều ngày)" Variant="Variant.Outlined" Style="width:100%;"><RadzenDatePicker TValue="DateTime?" @bind-Value="denNgay" DateFormat="dd/MM/yyyy" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    }
+                    <RadzenColumn Size="6"><RadzenFormField Text="@($"Từ tiết (1–{maxTiet})")" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="@maxTiet" @bind-Value="item.StartPeriod" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="6"><RadzenFormField Text="@($"Đến tiết (1–{maxTiet})")" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="@maxTiet" @bind-Value="item.EndPeriod" Style="width:100%;" /></RadzenFormField></RadzenColumn>
                     <RadzenColumn Size="12"><RadzenFormField Text="Lý do" Variant="Variant.Outlined" Style="width:100%;"><RadzenTextBox @bind-Value="item.Reason" Style="width:100%;" /></RadzenFormField></RadzenColumn>
                 </RadzenRow>
                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
                     <RadzenButton Text="Hủy" ButtonStyle="ButtonStyle.Light" Click="() => ds.Close(false)" />
-                    <RadzenButton Text="Lưu" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="() => ds.Close(true)" />
+                    <RadzenButton Text="Lưu" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="() => LuuLichBanTrongDialogAsync(ds)" />
                 </RadzenStack>
-            </RadzenStack>, new DialogOptions { Width = "540px" });
-        if (ok is true)
-        {
-            if (item.SpecificDate.HasValue) item.DayOfWeek = item.SpecificDate.Value.DayOfWeek == System.DayOfWeek.Sunday ? 8 : (int)item.SpecificDate.Value.DayOfWeek + 1;
-            await ThucHienAsync(DichVuDaoTao.LuuLichBanGiaoVienAsync(item));
-        }
+            </RadzenStack>, new DialogOptions { Width = "560px", CloseDialogOnOverlayClick = false });
     }
 
     private async Task MoHopThoaiSuKienNamAsync(AnnualCalendarEvent? src)

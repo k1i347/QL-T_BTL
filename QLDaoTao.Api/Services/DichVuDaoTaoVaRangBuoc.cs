@@ -327,13 +327,37 @@ public class DichVuDaoTaoVaRangBuoc
     public async Task<List<TeacherUnavailability>> LayLichBanGiaoVienAsync(int maNamHoc)
     {
         await using var csdl = await _nhaMayDb.CreateDbContextAsync();
-        return await csdl.TeacherUnavailabilities
+        var list = await csdl.TeacherUnavailabilities
             .Include(lichBan => lichBan.Teacher)
             .Where(lichBan => lichBan.AcademicTermId == maNamHoc)
             .OrderBy(lichBan => lichBan.Teacher!.FullName)
             .ThenBy(lichBan => lichBan.DayOfWeek)
             .ThenBy(lichBan => lichBan.StartPeriod)
             .ToListAsync();
+
+        // gv8: Phân biệt phiếu "Chờ duyệt" với phiếu "Đã hủy duyệt" qua AuditLog mới nhất (không đổi schema DB).
+        var unapprovedIds = list.Where(x => !x.IsApproved).Select(x => x.Id).ToList();
+        if (unapprovedIds.Count > 0)
+        {
+            var logs = await csdl.ScheduleAuditLogs.AsNoTracking()
+                .Where(l => l.EntityType == nameof(TeacherUnavailability) &&
+                            unapprovedIds.Contains(l.EntityId) &&
+                            (l.ActionType == "RejectTeacherLeave" || l.ActionType == "ApproveTeacherLeave"))
+                .OrderByDescending(l => l.Timestamp).ThenByDescending(l => l.Id)
+                .ToListAsync();
+            foreach (var lb in list.Where(x => !x.IsApproved))
+            {
+                var latest = logs.FirstOrDefault(l => l.EntityId == lb.Id);
+                if (latest is { ActionType: "RejectTeacherLeave" })
+                {
+                    lb.DaBiHuyDuyet = true;
+                    lb.LyDoHuyDuyet = latest.Reason;
+                    lb.NguoiHuyDuyet = string.IsNullOrWhiteSpace(latest.ApprovedByName) ? latest.PerformedByName : latest.ApprovedByName;
+                    lb.ThoiGianHuyDuyet = latest.Timestamp;
+                }
+            }
+        }
+        return list;
     }
 
     public async Task<int?> LayMaGiaoVienCuaLichBanAsync(int maLichBan)
@@ -458,7 +482,9 @@ public class DichVuDaoTaoVaRangBuoc
         int RoomId,
         string RoomCode,
         List<GoiYThayTheLichBan> DanhSachGvThayThe,
-        List<GoiYHocBuLichBan> DanhSachLichBuGoiY);
+        List<GoiYHocBuLichBan> DanhSachLichBuGoiY,
+        string VaiTroPhuTrach = "Giảng viên",
+        bool IsExam = false);
 
     public async Task<List<BuoiAnhHuongLichBanDto>> QuetBuoiAnhHuongLichBanAsync(int maLichBan)
     {
@@ -478,7 +504,7 @@ public class DichVuDaoTaoVaRangBuoc
 
         var buoiHieuLuc = banCongBo.Slots.Where(s => s.Status != SlotStatus.CancelledByEvent).ToList();
         var anhHuong = buoiHieuLuc
-            .Where(s => s.TeacherId == lb.TeacherId &&
+            .Where(s => BoKiemTraXungDotLich.BuoiThuocGiaoVien(s, lb.TeacherId) &&
                         BoKiemTraXungDotLich.KhopLichBan(lb, term, s.WeekNumber, s.DayOfWeek, s.StartPeriod, s.PeriodCount))
             .OrderBy(s => s.WeekNumber).ThenBy(s => s.DayOfWeek).ThenBy(s => s.StartPeriod)
             .ToList();
@@ -511,9 +537,9 @@ public class DichVuDaoTaoVaRangBuoc
                 qualifiedIds = teachers.Where(t => t.DepartmentId == s.Subject.DepartmentId).Select(t => t.Id).ToHashSet();
 
             var gvThayThe = teachers
-                .Where(t => t.Id != s.TeacherId && qualifiedIds.Contains(t.Id))
+                .Where(t => t.Id != s.TeacherId && t.Id != s.SecondProctorId && (s.IsExam || qualifiedIds.Contains(t.Id)))
                 .Where(t => !buoiHieuLuc.Any(o =>
-                    o.TeacherId == t.Id && o.WeekNumber == s.WeekNumber && o.DayOfWeek == s.DayOfWeek &&
+                    BoKiemTraXungDotLich.BuoiThuocGiaoVien(o, t.Id) && o.WeekNumber == s.WeekNumber && o.DayOfWeek == s.DayOfWeek &&
                     BoKiemTraXungDotLich.KiemTraTrungKhoangTiet(o.StartPeriod, o.PeriodCount, s.StartPeriod, s.PeriodCount)))
                 .Where(t => !allBusy.Any(b => b.TeacherId == t.Id &&
                     BoKiemTraXungDotLich.KhopLichBan(b, term, s.WeekNumber, s.DayOfWeek, s.StartPeriod, s.PeriodCount)))
@@ -543,10 +569,12 @@ public class DichVuDaoTaoVaRangBuoc
                     {
                         if (!BoKiemTraXungDotLich.KiemTraCungBuoiHoc(p, s.PeriodCount, cauHinh.MorningPeriods, cauHinh.AfternoonPeriods)) continue;
                         if (buoiHieuLuc.Any(o => o.WeekNumber == w && o.DayOfWeek == d &&
-                            (o.ClassGroupId == s.ClassGroupId || o.TeacherId == s.TeacherId) &&
+                            (o.ClassGroupId == s.ClassGroupId ||
+                             BoKiemTraXungDotLich.BuoiThuocGiaoVien(o, s.TeacherId) ||
+                             (s.IsExam && s.SecondProctorId.HasValue && BoKiemTraXungDotLich.BuoiThuocGiaoVien(o, s.SecondProctorId.Value))) &&
                             BoKiemTraXungDotLich.KiemTraTrungKhoangTiet(o.StartPeriod, o.PeriodCount, p, s.PeriodCount)))
                             continue;
-                        if (allBusy.Any(b => b.TeacherId == s.TeacherId &&
+                        if (allBusy.Any(b => (b.TeacherId == s.TeacherId || (s.IsExam && b.TeacherId == s.SecondProctorId)) &&
                             BoKiemTraXungDotLich.KhopLichBan(b, term, w, d, p, s.PeriodCount)))
                             continue;
 
@@ -566,7 +594,8 @@ public class DichVuDaoTaoVaRangBuoc
             ketQua.Add(new BuoiAnhHuongLichBanDto(
                 s.Id, s.Revision, s.ClassGroupId, s.ClassGroup?.Code ?? "", s.SubjectId, s.Subject?.Name ?? "",
                 s.WeekNumber, s.DayOfWeek, s.StartPeriod, s.PeriodCount, s.RoomId, s.Room?.Code ?? "",
-                gvThayThe, goiYBu));
+                gvThayThe, goiYBu,
+                BoKiemTraXungDotLich.LayVaiTroTrongBuoi(s, lb.TeacherId), s.IsExam));
         }
 
         return ketQua;
@@ -712,17 +741,29 @@ public class DichVuDaoTaoVaRangBuoc
             var anhHuong = await QuetBuoiAnhHuongLichBanAsync(lb.Id);
             if (anhHuong.Count > 0)
             {
-                var moTaBuoi = string.Join(", ", anhHuong.Take(5).Select(a => $"{a.ClassCode} ({a.SubjectName}, T{a.WeekNumber} {HienThiNhanTiengViet.LayTenThu(a.DayOfWeek)})"));
+                var moTaBuoi = string.Join(", ", anhHuong.Take(5).Select(a => $"{a.ClassCode} ({a.SubjectName}{(a.IsExam ? $" - {a.VaiTroPhuTrach}" : "")}, T{a.WeekNumber} {HienThiNhanTiengViet.LayTenThu(a.DayOfWeek)})"));
+                var msgAnhHuong = $"Lịch bận đã duyệt ({ngayText}) trùng {anhHuong.Count} ca trong TKB chính thức: {moTaBuoi}. Vào mục Điều chỉnh để mở bản điều chỉnh hoặc đổi người thay thế.";
                 csdl.SystemNotifications.Add(new SystemNotification
                 {
-                    Title = $"Cần điều chỉnh {anhHuong.Count} ca dạy do GV {lb.Teacher?.FullName} báo bận",
-                    Message = $"Lịch bận đã duyệt ({ngayText}) trùng {anhHuong.Count} ca trong TKB chính thức: {moTaBuoi}. Vào mục Điều chỉnh để mở bản điều chỉnh hoặc đổi GV thay thế.",
+                    Title = $"Cần điều chỉnh {anhHuong.Count} ca dạy/coi thi do GV {lb.Teacher?.FullName} báo bận",
+                    Message = msgAnhHuong,
                     TargetRole = UserRole.Admin,
                     RequiresConfirmation = true,
                     CreatedAt = DateTime.UtcNow
                 });
+                if (taiKhoanGv is not null)
+                {
+                    csdl.SystemNotifications.Add(new SystemNotification
+                    {
+                        Title = $"Cảnh báo trùng {anhHuong.Count} ca dạy/coi thi với lịch bận của bạn",
+                        Message = msgAnhHuong,
+                        TargetUserId = taiKhoanGv.Id,
+                        RequiresConfirmation = true,
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
                 await csdl.SaveChangesAsync();
-                return KetQuaXuLy.Ok($"Đã duyệt lịch bận giáo viên. Phát hiện {anhHuong.Count} ca học trên TKB chính thức bị ảnh hưởng và đã gửi thông báo xử lý.");
+                return KetQuaXuLy.Ok($"Đã duyệt lịch bận giáo viên. Phát hiện {anhHuong.Count} ca học/thi trên TKB chính thức bị ảnh hưởng và đã gửi thông báo xử lý.");
             }
         }
 

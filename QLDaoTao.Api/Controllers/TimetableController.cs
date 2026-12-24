@@ -14,7 +14,8 @@ public class TimetableController(
     DichVuQuyTrinhThoiKhoaBieu workflow,
     DichVuTraCuuVaBaoCao reports,
     DieuChinhLich edits,
-    DichVuTacVuXepLichNen bgJobs) : ControllerBase
+    DichVuTacVuXepLichNen bgJobs,
+    DichVuTienTrinhVaKhaThi workflowPlans) : ControllerBase
 {
     public record AutoScheduleDto(int TermId, string? Name, bool IncludeExams = true, int? PreserveFromVersionId = null, int? FromWeek = null, bool AllowOutOfPhase = false, int? PlanId = null);
     public record CreateVersionDto(int TermId, string Name, string? Notes, int? CloneFromVersionId);
@@ -55,13 +56,30 @@ public class TimetableController(
     /// <summary>Khởi chạy tác vụ xếp lịch tự động chạy nền (trả về jobId để theo dõi tiến độ).</summary>
     [HttpPost("auto-schedule/start")]
     [Authorize(Roles = "Admin")]
-    public IActionResult StartAutoScheduleJob([FromBody] AutoScheduleDto req)
+    public async Task<IActionResult> StartAutoScheduleJob([FromBody] AutoScheduleDto req)
     {
         var uid = ThongTinNguoiDungHelper.LayMaNguoiDung(User);
-        var (started, message, job) = bgJobs.BatDau(req.TermId, uid, req.Name, req.IncludeExams, req.PreserveFromVersionId, req.FromWeek, req.AllowOutOfPhase, req.PlanId);
+        var fullName = ThongTinNguoiDungHelper.LayHoTen(User);
+        string? planName = null;
+        if (req.PlanId.HasValue)
+        {
+            var plans = await workflowPlans.LayDanhSachDotAsync(req.TermId);
+            planName = plans.FirstOrDefault(p => p.Id == req.PlanId.Value)?.Name;
+        }
+        var (started, message, job) = bgJobs.BatDau(req.TermId, uid, req.Name, req.IncludeExams, req.PreserveFromVersionId, req.FromWeek, req.AllowOutOfPhase, req.PlanId, planName, fullName);
         if (!started)
-            return Conflict(new { started = false, message, jobId = job?.JobId });
-        return Ok(new { started = true, message, jobId = job!.JobId });
+            return Conflict(new
+            {
+                started = false,
+                message,
+                jobId = job?.JobId,
+                activePlanId = job?.PlanId,
+                activePlanName = job?.PlanName,
+                startedByName = job?.StartedByName,
+                startedAtUtc = job?.StartedAtUtc,
+                samePlan = job?.PlanId == req.PlanId
+            });
+        return Ok(new { started = true, message, jobId = job!.JobId, activePlanId = job.PlanId, activePlanName = job.PlanName, startedByName = job.StartedByName, startedAtUtc = job.StartedAtUtc, samePlan = true });
     }
 
     /// <summary>Lấy trạng thái và tiến độ thực tế của tác vụ xếp lịch nền.</summary>
@@ -75,6 +93,9 @@ public class TimetableController(
         {
             job.JobId,
             job.TermId,
+            job.PlanId,
+            job.PlanName,
+            job.StartedByName,
             job.TrangThai,
             job.PhanTram,
             job.GiaiDoan,

@@ -4,6 +4,9 @@ namespace BaiTapLon.Services;
 
 public class DichVuDoiLichVaMuonPhong(ApiClient api)
 {
+    public Task<ApiReadResult<SoLuongChoDuyetDto>> TryLaySoLuongChoDuyetAsync(int termId)
+        => api.TryGetAsync<SoLuongChoDuyetDto>($"api/operations/pending-counts?termId={termId}");
+
     public async Task<SoLuongChoDuyetDto> LaySoLuongChoDuyetAsync(int termId)
         => await api.GetAsync<SoLuongChoDuyetDto>($"api/operations/pending-counts?termId={termId}") ?? new(0, 0, 0);
 

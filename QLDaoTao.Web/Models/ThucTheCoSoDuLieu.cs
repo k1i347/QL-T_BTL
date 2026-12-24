@@ -426,6 +426,18 @@ public class TeacherUnavailability
 
     [Column("NgayBan")]
     public DateTime? SpecificDate { get; set; }
+
+    [NotMapped]
+    public bool DaBiHuyDuyet { get; set; }
+
+    [NotMapped]
+    public string? LyDoHuyDuyet { get; set; }
+
+    [NotMapped]
+    public string? NguoiHuyDuyet { get; set; }
+
+    [NotMapped]
+    public DateTime? ThoiGianHuyDuyet { get; set; }
 }
 
 /// <summary>Mốc nghỉ lễ, Tết, nghỉ hè theo khoảng ngày trong năm học (bảng dbo.SuKienNamHoc).</summary>

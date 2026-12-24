@@ -280,12 +280,17 @@ public class DichVuQuyTrinhThoiKhoaBieu
                 CreatedAt = DateTime.UtcNow
             });
 
-            var tkGv = await csdl.Users.AsNoTracking().FirstOrDefaultAsync(u => u.TeacherId == buoiHoc.TeacherId);
-            if (tkGv is not null)
+            var targetTeacherIds = new HashSet<int> { buoiHoc.TeacherId };
+            if (buoiHoc.IsExam && buoiHoc.SecondProctorId.HasValue)
+                targetTeacherIds.Add(buoiHoc.SecondProctorId.Value);
+            var tkGvs = await csdl.Users.AsNoTracking()
+                .Where(u => u.IsActive && u.TeacherId.HasValue && targetTeacherIds.Contains(u.TeacherId.Value))
+                .ToListAsync();
+            foreach (var tkGv in tkGvs)
             {
                 csdl.SystemNotifications.Add(new SystemNotification
                 {
-                    Title = $"Điều chỉnh lịch giảng dạy: {buoiHoc.Subject?.ShortCode} ({buoiHoc.ClassGroup?.Code})",
+                    Title = $"Điều chỉnh lịch {(buoiHoc.IsExam ? "coi thi" : "giảng dạy")}: {buoiHoc.Subject?.ShortCode} ({buoiHoc.ClassGroup?.Code})",
                     Message = noiDungChiTiet,
                     TargetUserId = tkGv.Id,
                     RequiresConfirmation = true,
@@ -306,14 +311,15 @@ public class DichVuQuyTrinhThoiKhoaBieu
         int userId,
         UserRole role,
         int? teacherId,
-        int? deptId)
+        int? deptId,
+        DateTime? thoiDiemHienTai = null)
     {
         if (!Enum.IsDefined(status))
             return KetQuaXuLy.Loi("Trạng thái thực hiện không hợp lệ.");
 
         await using var csdl = await _nhaMayDb.CreateDbContextAsync();
         var slot = await csdl.ScheduleSlots
-            .Include(s => s.TimetableVersion)
+            .Include(s => s.TimetableVersion).ThenInclude(v => v!.AcademicTerm)
             .Include(s => s.Subject)
             .Include(s => s.Teacher)
             .FirstOrDefaultAsync(s => s.Id == slotId);
@@ -321,15 +327,43 @@ public class DichVuQuyTrinhThoiKhoaBieu
         if (slot.TimetableVersion?.Status != TimetableStatus.Published)
             return KetQuaXuLy.Loi("Chỉ được xác nhận thực hiện giảng dạy trên thời khóa biểu đã công bố.");
 
-        if (role == UserRole.GiaoVien && (!teacherId.HasValue || (slot.TeacherId != teacherId.Value && slot.SecondProctorId != teacherId.Value)))
+        if (role == UserRole.GiaoVien && (!teacherId.HasValue || !BoKiemTraXungDotLich.BuoiThuocGiaoVien(slot, teacherId.Value)))
             return KetQuaXuLy.Loi("Giảng viên chỉ được xác nhận buổi học/thi mình phụ trách.");
         if (role == UserRole.Khoa && (!deptId.HasValue ||
             (slot.Subject?.DepartmentId != deptId.Value && slot.Teacher?.DepartmentId != deptId.Value)))
             return KetQuaXuLy.Loi("Khoa chỉ được xác nhận buổi học thuộc đơn vị mình.");
 
+        // gv3 / K03: Chặn xác nhận hoàn thành trên ca hoãn, ca tương lai hoặc "Dạy bù" trên ca thường.
+        if (status is SlotExecutionStatus.DaDay or SlotExecutionStatus.DayBu)
+        {
+            if (slot.Status == SlotStatus.CancelledByEvent)
+                return KetQuaXuLy.Loi("Buổi học/thi đã bị hoãn, không thể xác nhận hoàn thành.");
+            if (status == SlotExecutionStatus.DayBu && !slot.IsMakeup)
+                return KetQuaXuLy.Loi("Chỉ được chọn trạng thái 'Dạy bù' cho buổi học bù.");
+
+            var term = slot.TimetableVersion.AcademicTerm;
+            if (term is not null)
+            {
+                var cfg = await csdl.ScheduleConfigs.AsNoTracking()
+                    .FirstOrDefaultAsync(c => c.AcademicTermId == term.Id);
+                int morningPeriods = cfg?.MorningPeriods ?? 4;
+                var ngayBuoi = (slot.SpecificDate ?? HienThiNhanTiengViet.TinhNgayTuTuanVaThu(term.StartDate, slot.WeekNumber, slot.DayOfWeek)).Date;
+                var (_, endTime, _) = CauHinhKhungGio.LayKhoangGioBuoi(slot.StartPeriod, slot.PeriodCount, morningPeriods);
+                var thoiDiemKetThuc = ngayBuoi + endTime;
+                var now = thoiDiemHienTai ?? DateTime.Now;
+                if (now < thoiDiemKetThuc)
+                    return KetQuaXuLy.Loi($"Chỉ được xác nhận '{status.ToLabel()}' sau khi ca kết thúc lúc {thoiDiemKetThuc:HH:mm dd/MM/yyyy}.");
+            }
+        }
+
         var oldStatus = slot.ExecutionStatus;
+        var performedByName = await csdl.Users.AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => u.FullName)
+            .FirstOrDefaultAsync() ?? "";
+
         slot.ExecutionStatus = status;
-        slot.ExecutedAt = status == SlotExecutionStatus.ChuaDay ? null : DateTime.UtcNow;
+        slot.ExecutedAt = status == SlotExecutionStatus.ChuaDay ? null : (thoiDiemHienTai ?? DateTime.Now);
         slot.ExecutionNote = note?.Trim() ?? "";
 
         csdl.ScheduleAuditLogs.Add(new ScheduleAuditLog
@@ -342,10 +376,40 @@ public class DichVuQuyTrinhThoiKhoaBieu
             NewValueJson = JsonSerializer.Serialize(new { ExecutionStatus = status.ToString(), slot.ExecutionNote }),
             Reason = string.IsNullOrWhiteSpace(slot.ExecutionNote) ? $"Cập nhật thực hiện: {status.ToLabel()}" : slot.ExecutionNote,
             PerformedByUserId = userId,
+            PerformedByName = performedByName,
             Timestamp = DateTime.UtcNow
         });
         await csdl.SaveChangesAsync();
         return KetQuaXuLy.Ok($"Đã cập nhật trạng thái thực hiện: {status.ToLabel()}.");
+    }
+
+    private static async Task<(bool HopLe, TimetablePlan? Plan, string ThongBaoLoi)> KiemTraDotLienKetChoTrinhHoacDuyetAsync(
+        UngDungDbContext csdl, TimetableVersion phienBan)
+    {
+        if (!phienBan.PlanId.HasValue)
+            return (true, null, "");
+
+        await DichVuTienTrinhVaKhaThi.KhoaDotAsync(csdl, phienBan.PlanId.Value);
+        var plan = await csdl.TimetablePlans.FirstOrDefaultAsync(p => p.Id == phienBan.PlanId.Value);
+        if (plan is null || plan.AcademicTermId != phienBan.AcademicTermId)
+            return (false, null, "Đợt xếp lịch liên kết không tồn tại hoặc không cùng năm học.");
+        if (!plan.IsTeacherAssignmentLocked)
+            return (false, null, "Phân công giảng viên của đợt đang mở khóa. Hãy khóa phân công trước khi trình/công bố.");
+
+        if (!phienBan.ParentVersionId.HasValue)
+        {
+            if (plan.TimetableVersionId != phienBan.Id)
+                return (false, null, "Phiên bản không còn là phương án hiện hành được gắn với đợt.");
+            if (plan.CurrentStep is not (WorkflowStep.XepThuCong or WorkflowStep.HieuChinhCongBo))
+                return (false, null, "Chỉ được trình/công bố phương án của đợt khi đợt đang ở Bước 6 hoặc Bước 7.");
+            return (true, plan, "");
+        }
+
+        if (plan.CurrentStep != WorkflowStep.HieuChinhCongBo)
+            return (false, null, "Bản điều chỉnh từ lịch đã công bố chỉ hợp lệ khi đợt đang ở Bước 7.");
+        if (plan.TimetableVersionId != phienBan.Id && plan.TimetableVersionId != phienBan.ParentVersionId)
+            return (false, null, "Đợt xếp lịch đã chuyển sang phiên bản khác. Hãy mở bản điều chỉnh mới từ lịch hiện hành.");
+        return (true, plan, "");
     }
 
     public async Task<KetQuaXuLy> TrinhPheDuyetAsync(int maPhienBan, int maNguoiThucHien)
@@ -361,10 +425,12 @@ public class DichVuQuyTrinhThoiKhoaBieu
         if (phienBan is null) return KetQuaXuLy.Loi("Không tìm thấy phương án thời khóa biểu.");
         if (phienBan.Status is not (TimetableStatus.Draft or TimetableStatus.Rejected))
             return KetQuaXuLy.Loi("Chỉ được trình phiên bản dự thảo hoặc được trả lại.");
-        if (phienBan.PlanId.HasValue && !await csdl.TimetablePlans.AnyAsync(p => p.Id == phienBan.PlanId &&
-            p.AcademicTermId == phienBan.AcademicTermId && p.TimetableVersionId == phienBan.Id &&
-            p.IsTeacherAssignmentLocked && p.CurrentStep == WorkflowStep.HieuChinhCongBo))
-            return KetQuaXuLy.Loi("Phiên bản không còn là phương án của đợt hoặc chưa hoàn tất tiến trình.");
+        if (phienBan.PlanId.HasValue)
+        {
+            var planCheck = await KiemTraDotLienKetChoTrinhHoacDuyetAsync(csdl, phienBan);
+            if (!planCheck.HopLe)
+                return KetQuaXuLy.Loi(planCheck.ThongBaoLoi);
+        }
 
         var baoCao = await KiemTraPhienBanNoiBoAsync(maPhienBan, csdl);
         if (baoCao.CoXungDotCung)
@@ -438,10 +504,14 @@ public class DichVuQuyTrinhThoiKhoaBieu
             var chiTietLoi = string.Join(" | ", baoCao.DanhSachXungDotCung.Select(x => $"[{x.MaQuyTac}] {x.MoTaChiTiet}"));
             return KetQuaXuLy.Loi("Từ chối công bố do phát hiện xung đột ràng buộc cứng: " + chiTietLoi);
         }
-        if (phienBan.PlanId.HasValue && !await csdl.TimetablePlans.AnyAsync(p => p.Id == phienBan.PlanId &&
-            p.AcademicTermId == phienBan.AcademicTermId && p.TimetableVersionId == phienBan.Id &&
-            p.IsTeacherAssignmentLocked && p.CurrentStep == WorkflowStep.HieuChinhCongBo))
-            return KetQuaXuLy.Loi("Đợt xếp đã thay đổi hoặc mở lại bước trước. Hãy kiểm tra lại phương án.");
+        TimetablePlan? linkedPlanByVersion = null;
+        if (phienBan.PlanId.HasValue)
+        {
+            var planCheck = await KiemTraDotLienKetChoTrinhHoacDuyetAsync(csdl, phienBan);
+            if (!planCheck.HopLe)
+                return KetQuaXuLy.Loi(planCheck.ThongBaoLoi);
+            linkedPlanByVersion = planCheck.Plan;
+        }
 
         var cacBanCongBoCu = await csdl.TimetableVersions
             .Where(pb => pb.AcademicTermId == phienBan.AcademicTermId && pb.Status == TimetableStatus.Published && pb.Id != phienBan.Id)
@@ -455,6 +525,31 @@ public class DichVuQuyTrinhThoiKhoaBieu
         {
             linkedPlan.TimetableVersionId = phienBan.Id;
             linkedPlan.UpdatedAt = DateTime.UtcNow;
+        }
+        if (linkedPlanByVersion is not null)
+        {
+            linkedPlanByVersion.TimetableVersionId = phienBan.Id;
+            linkedPlanByVersion.UpdatedAt = DateTime.UtcNow;
+            if (linkedPlanByVersion.CurrentStep == WorkflowStep.XepThuCong)
+            {
+                var buocCu = linkedPlanByVersion.CurrentStep;
+                linkedPlanByVersion.CurrentStep = WorkflowStep.HieuChinhCongBo;
+                csdl.ScheduleAuditLogs.Add(new ScheduleAuditLog
+                {
+                    AcademicTermId = phienBan.AcademicTermId,
+                    EntityType = nameof(TimetablePlan),
+                    EntityId = linkedPlanByVersion.Id,
+                    ActionType = "WorkflowStep",
+                    OldValueJson = JsonSerializer.Serialize(buocCu),
+                    NewValueJson = JsonSerializer.Serialize(WorkflowStep.HieuChinhCongBo),
+                    Reason = "Tự động chuyển Bước 7 khi phê duyệt & công bố lịch",
+                    PerformedByUserId = nguoiPheDuyet.Id,
+                    PerformedByName = nguoiPheDuyet.FullName,
+                    ApprovedByUserId = nguoiPheDuyet.Id,
+                    ApprovedByName = nguoiPheDuyet.FullName,
+                    Timestamp = DateTime.UtcNow
+                });
+            }
         }
 
         var trangThaiTruoc = phienBan.Status.ToLabel();

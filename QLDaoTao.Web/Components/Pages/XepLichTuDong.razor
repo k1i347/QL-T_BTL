@@ -1,4 +1,4 @@
-@page "/scheduler"
+﻿@page "/scheduler"
 @attribute [Authorize(Roles = "Admin")]
 @implements IDisposable
 @inject DichVuQuanLyDanhMuc DichVuDanhMuc
@@ -140,7 +140,7 @@
         <RadzenText TextStyle="TextStyle.Caption" Style="margin:0;">Hiển thị: <b>@PhienBanDaLoc.Count()</b> / @_danhSachPhienBan.Count phiên bản</RadzenText>
     </RadzenStack>
 
-    <RadzenDataGrid TItem="TimetableVersion" Data="@PhienBanDaLoc.ToList()" AllowPaging="true" PageSize="10" AllowSorting="true" Density="Density.Compact" EmptyText="Chưa có phiên bản lịch nào. Bấm 'Thêm lịch' hoặc 'Chạy xếp tự động' để tạo mới.">
+    <RadzenDataGrid class="grid-day-du" TItem="TimetableVersion" Data="@PhienBanDaLoc.ToList()" AllowPaging="true" PageSize="10" AllowSorting="true" Density="Density.Compact" EmptyText="Chưa có phiên bản lịch nào. Bấm 'Thêm lịch' hoặc 'Chạy xếp tự động' để tạo mới.">
         <Columns>
             <RadzenDataGridColumn TItem="TimetableVersion" Property="Id" Title="Mã" Width="75px"><Template Context="pb"><b>#@pb.Id</b></Template></RadzenDataGridColumn>
             <RadzenDataGridColumn TItem="TimetableVersion" Property="Name" Title="Tên phiên bản lịch" MinWidth="220px">
@@ -167,16 +167,12 @@
             <RadzenDataGridColumn TItem="TimetableVersion" Title="Thao tác" Width="220px" Sortable="false">
                 <Template Context="pb">
                     <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" Wrap="FlexWrap.Wrap">
-                        <RadzenButton Text="Xem" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="() => XemPhienBanAsync(pb)" />
-                        <RadzenButton Text="Sửa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Disabled="@(pb.Status is TimetableStatus.Published or TimetableStatus.PendingApproval or TimetableStatus.Archived)" Click="() => MoHopThoaiPhienBanAsync(pb)" />
-                        @if (pb.Status == TimetableStatus.Published)
-                        {
-                            <RadzenButton Text="Lưu trữ" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Warning" Click="() => LuuTruPhienBanAsync(pb)" />
-                        }
-                        else
-                        {
-                            <RadzenButton Text="Xóa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Disabled="@(pb.Status is TimetableStatus.PendingApproval or TimetableStatus.Archived)" Click="() => XoaPhienBanAsync(pb)" />
-                        }
+                        <RadzenButton Icon="visibility" title="Xem" Size="ButtonSize.ExtraSmall" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Click="() => XemPhienBanAsync(pb)" />
+                        <RadzenButton Icon="edit" title="Đổi tên / ghi chú" Size="ButtonSize.ExtraSmall" Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Visible="@(pb.Status is TimetableStatus.Draft or TimetableStatus.Rejected)" Click="() => MoHopThoaiPhienBanAsync(pb)" />
+                        <RadzenButton Icon="delete" Size="ButtonSize.ExtraSmall" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger"
+                                      Disabled="@(pb.Status is TimetableStatus.Published or TimetableStatus.PendingApproval)"
+                                      title="@(pb.Status switch { TimetableStatus.Published => "Lịch chính thức đang áp dụng: công bố bản thay thế (bản này tự chuyển Lưu trữ) rồi mới xóa được", TimetableStatus.PendingApproval => "Đang chờ duyệt: cần Lãnh đạo từ chối trước khi xóa", TimetableStatus.Archived => "Xóa vĩnh viễn bản lưu trữ", _ => "Xóa phiên bản" })"
+                                      Click="() => XoaPhienBanAsync(pb)" />
                     </RadzenStack>
                 </Template>
             </RadzenDataGridColumn>
@@ -248,24 +244,34 @@
         {
             <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
                 <b>Cảnh báo nghiệp vụ (@_ketQuaXepLich.DanhSachCanhBao.Count):</b>
-                @foreach (var cb in _ketQuaXepLich.DanhSachCanhBao.Take(10)) { <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">• @cb</RadzenText> }
+                @foreach (var cb in _ketQuaXepLich.DanhSachCanhBao) { <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">• @cb</RadzenText> }
             </RadzenAlert>
         }
 
         @if (_ketQuaXepLich.DanhSachThieu.Count > 0)
         {
+            var verIdLink = _ketQuaXepLich.PhienBanLich?.Id ?? 0;
+            static string Csv(string? s) => '"' + (s ?? "").Replace("\"", "\"\"") + '"';
+            var csvSb = new System.Text.StringBuilder().AppendLine("Lop,Mon,TenMon,SoTietThieu,ThieuThi,NguyenNhan,HuongXuLy");
+            foreach (var row in _ketQuaXepLich.DanhSachThieu)
+                csvSb.AppendLine($"{Csv(row.MaLop)},{Csv(row.MaMon)},{Csv(row.TenMon)},{row.SoTietThieu},{row.ThieuThi},{Csv(row.NguyenNhan)},{Csv(row.HuongXuLy)}");
+            var missingCsvUri = "data:text/csv;charset=utf-8," + Uri.EscapeDataString("\uFEFF" + csvSb.ToString());
+
             <RadzenCard Variant="Variant.Outlined">
-                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" class="rz-mb-2">
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap" Gap="0.5rem" class="rz-mb-2">
                     <RadzenText TextStyle="TextStyle.H6" Text="@($"Báo cáo các môn/ca chưa xếp được ({_ketQuaXepLich.DanhSachThieu.Count})")" Style="margin:0;" />
-                    <RadzenButton Text="Xử lý trong Sửa lịch" Icon="arrow_forward" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Click='() => Nav.NavigateTo($"/timetable-manage?termId={_maNamHocDangChon}")' />
+                    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                        <a href="@missingCsvUri" download="@($"thieu-lich-v{verIdLink}.csv")" style="font-size:0.82rem; font-weight:600; text-decoration:none;">⤓ Tải CSV danh sách thiếu</a>
+                        <RadzenButton Text="Xử lý trong Sửa lịch" Icon="arrow_forward" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Click='() => Nav.NavigateTo($"/timetable-manage?termId={_maNamHocDangChon}&versionId={verIdLink}")' />
+                    </RadzenStack>
                 </RadzenStack>
-                <RadzenDataGrid TItem="MucChuaXepDuoc" Data="@_ketQuaXepLich.DanhSachThieu" Density="Density.Compact">
+                <RadzenDataGrid TItem="MucChuaXepDuoc" Data="@_ketQuaXepLich.DanhSachThieu" AllowPaging="true" PageSize="20" AllowFiltering="true" FilterMode="FilterMode.Simple" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Density="Density.Compact">
                     <Columns>
                         <RadzenDataGridColumn TItem="MucChuaXepDuoc" Property="MaLop" Title="Lớp" Width="110px"><Template Context="m"><b>@m.MaLop</b></Template></RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="MucChuaXepDuoc" Title="Môn"><Template Context="m"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@m.MaMon" /> @m.TenMon</Template></RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="MucChuaXepDuoc" Title="Thiếu" Width="120px"><Template Context="m"><RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="@(m.ThieuThi ? "1 buổi thi" : $"{m.SoTietThieu} tiết")" /></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="MucChuaXepDuoc" Property="MaMon" Title="Môn"><Template Context="m"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@m.MaMon" /> @m.TenMon</Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="MucChuaXepDuoc" Title="Thiếu" Width="120px" Filterable="false"><Template Context="m"><RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="@(m.ThieuThi ? "1 buổi thi" : $"{m.SoTietThieu} tiết")" /></Template></RadzenDataGridColumn>
                         <RadzenDataGridColumn TItem="MucChuaXepDuoc" Property="NguyenNhan" Title="Nguyên nhân" />
-                        <RadzenDataGridColumn TItem="MucChuaXepDuoc" Title="Hướng xử lý" Width="150px"><Template Context="m"><RadzenButton Text="@m.HuongXuLy" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click='() => Nav.NavigateTo($"/timetable-manage?termId={_maNamHocDangChon}")' /></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="MucChuaXepDuoc" Title="Hướng xử lý" Width="165px" Filterable="false"><Template Context="m"><RadzenButton Text="@m.HuongXuLy" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click='() => Nav.NavigateTo($"/timetable-manage?termId={_maNamHocDangChon}&versionId={verIdLink}&classCode={Uri.EscapeDataString(m.MaLop)}&subjectCode={Uri.EscapeDataString(m.MaMon)}")' /></Template></RadzenDataGridColumn>
                     </Columns>
                 </RadzenDataGrid>
             </RadzenCard>
@@ -415,8 +421,11 @@
         try
         {
             var (maNguoiDung, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
-            var (started, msg, jobId) = await DichVuXepLich.BatDauXepLichNenAsync(
+            var startRes = await DichVuXepLich.BatDauXepLichNenChiTietAsync(
                 _maNamHocDangChon, tenPhienBan, kemThi: true, maPhienBanGiuNguyen, tuTuan, _choPhepMoRongDot, _planId);
+            var started = startRes.Started;
+            var msg = startRes.Message;
+            var jobId = startRes.JobId;
 
             if (!started && string.IsNullOrWhiteSpace(jobId))
             {
@@ -425,9 +434,24 @@
                 Notify.Notify(NotificationSeverity.Error, "Xếp lịch", msg);
                 return;
             }
+            // DT04: Chỉ tự kết nối và gắn ghi chú khi tác vụ đang chạy thuộc đúng đợt hiện tại.
+            bool laTacVuKhacDot = !started && (!startRes.SamePlan || startRes.ActivePlanId != _planId);
+            if (laTacVuKhacDot)
+            {
+                var nhanDot = !string.IsNullOrWhiteSpace(startRes.ActivePlanName)
+                    ? startRes.ActivePlanName
+                    : (startRes.ActivePlanId.HasValue ? $"Đợt #{startRes.ActivePlanId}" : "Toàn năm học");
+                _thongBaoCrud = $"Năm học đang chạy tác vụ #{jobId} cho [{nhanDot}]" +
+                    (!string.IsNullOrWhiteSpace(startRes.StartedByName) ? $" (người chạy: {startRes.StartedByName})" : "") +
+                    (startRes.StartedAtUtc.HasValue ? $" lúc {startRes.StartedAtUtc.Value.ToLocalTime():HH:mm:ss}" : "") +
+                    ". Biểu mẫu đợt hiện tại được giữ nguyên — không ghi chú sang phiên bản của đợt đang chạy.";
+                _crudThanhCong = false;
+                Notify.Notify(NotificationSeverity.Warning, "Khác đợt đang chạy", _thongBaoCrud);
+                return;
+            }
             if (!started && !string.IsNullOrWhiteSpace(jobId))
             {
-                Notify.Notify(NotificationSeverity.Info, "Đang chạy sẵn", "Tự động kết nối lại tác vụ xếp lịch đang chạy...");
+                Notify.Notify(NotificationSeverity.Info, "Đang chạy sẵn", "Tự động kết nối lại tác vụ xếp lịch cùng đợt đang chạy...");
             }
 
             _jobIdDangChay = jobId;
@@ -448,7 +472,7 @@
             _ketQuaXepLich = status?.KetQua;
             if (_ketQuaXepLich?.PhienBanLich is not null)
             {
-                if (!string.IsNullOrWhiteSpace(ghiChu))
+                if (!string.IsNullOrWhiteSpace(ghiChu) && status?.PlanId == _planId)
                     await Edits.CapNhatPhienBan(_ketQuaXepLich.PhienBanLich.Id, _ketQuaXepLich.PhienBanLich.Name, ghiChu, maNguoiDung);
                 _danhSachPhienBan = await DichVuQuyTrinh.LayDanhSachPhienBanAsync(_maNamHocDangChon);
                 _phienBanXemTruoc = _danhSachPhienBan.FirstOrDefault(v => v.Id == _ketQuaXepLich.PhienBanLich.Id) ?? _ketQuaXepLich.PhienBanLich;
@@ -604,13 +628,17 @@
 
     private async Task XoaPhienBanAsync(TimetableVersion pb)
     {
-        var ok = await Dialogs.Confirm($"Xóa phiên bản '{pb.Name}' ({pb.Slots.Count} buổi học/thi)? Thao tác này không thể hoàn tác.", "Xác nhận xóa phiên bản", new ConfirmOptions { OkButtonText = "Xóa", CancelButtonText = "Hủy" });
+        var laLuuTru = pb.Status == TimetableStatus.Archived;
+        var ok = await Dialogs.Confirm(laLuuTru
+                ? $"XÓA VĨNH VIỄN bản lưu trữ '{pb.Name}' (từng công bố, {pb.Slots.Count} buổi)? Lịch sử chỉnh sửa của bản này cũng bị xóa; nhật ký kiểm toán vẫn giữ lại."
+                : $"Xóa phiên bản '{pb.Name}' ({pb.Slots.Count} buổi học/thi)? Thao tác này không thể hoàn tác.",
+            "Xác nhận xóa phiên bản", new ConfirmOptions { OkButtonText = "Xóa", CancelButtonText = "Hủy" });
         if (ok != true) return;
         _dangXuLyModal = true;
         try
         {
             var (maNguoiDung, _, _, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
-            var kq = await Edits.XoaPhienBan(pb.Id, maNguoiDung, choPhepXoaCongBo: false);
+            var kq = await Edits.XoaPhienBan(pb.Id, maNguoiDung, choPhepXoaCongBo: laLuuTru);
             _thongBaoCrud = kq.ThongBao; _crudThanhCong = kq.ThanhCong;
             if (kq.ThanhCong)
             {

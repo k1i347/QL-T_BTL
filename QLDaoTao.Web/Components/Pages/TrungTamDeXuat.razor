@@ -106,7 +106,7 @@ else
                     }
                     else
                     {
-                        <RadzenColumn Size="6" SizeMD="1">
+                        <RadzenColumn Size="6" SizeMD="2">
                             <RadzenFormField Text="Tuần" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="@(_terms.FirstOrDefault(t => t.Id == _termId)?.TotalWeeks ?? 52)" @bind-Value="_newWeek" @bind-Value:after="XoaKiemTraDoiLich" Style="width:100%;" /></RadzenFormField>
                         </RadzenColumn>
                         <RadzenColumn Size="6" SizeMD="2">
@@ -118,6 +118,18 @@ else
                         <RadzenColumn Size="6" SizeMD="2">
                             <RadzenFormField Text="Phòng mới" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_rooms" ValueProperty="Id" TextProperty="Code" @bind-Value="_newRoomId" @bind-Value:after="XoaKiemTraDoiLich" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Style="width:100%;" /></RadzenFormField>
                         </RadzenColumn>
+                        @if (NgayDichDuKien.HasValue)
+                        {
+                            <RadzenColumn Size="12">
+                                <RadzenText TextStyle="TextStyle.Caption" Style="margin:0; color:var(--rz-text-secondary-color);">
+                                    Ngày dương lịch dự kiến: <b>@NgayDichDuKien.Value.ToString("dd/MM/yyyy")</b> (@HienThiNhanTiengViet.LayTenThu(_newDay), Tuần @_newWeek).
+                                    @if (NgayDichDuKien.Value.Date < DateTime.Today)
+                                    {
+                                        <span style="color:var(--rz-danger); font-weight:600;"> · Cảnh báo: ngày đích nằm trong quá khứ!</span>
+                                    }
+                                </RadzenText>
+                            </RadzenColumn>
+                        }
                     }
                     <RadzenColumn Size="12">
                         <RadzenFormField Text="Lý do đổi lịch" Variant="Variant.Outlined" Style="width:100%;">
@@ -134,9 +146,16 @@ else
                     </RadzenAlert>
                 }
 
-                <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.75rem" Wrap="FlexWrap.Wrap">
                     <RadzenButton Text="Kiểm tra xung đột trước" Icon="rule" ButtonStyle="ButtonStyle.Light" Disabled="@(_busy || _sourceSlotId <= 0)" Click="KiemTraXungDotAsync" />
                     <RadzenButton Text="Gửi đề xuất đổi lịch" Icon="send" ButtonStyle="ButtonStyle.Primary" Disabled="@(_busy || _sourceSlotId <= 0)" Click="GuiDeXuatAsync" />
+                    @if (PhieuChoCuaCaGoc is not null)
+                    {
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.3rem">
+                            <RadzenCheckBox TValue="bool" @bind-Value="_replaceExisting" Name="chkReplace" />
+                            <RadzenLabel Text="@($"Thay thế phiếu chờ #{PhieuChoCuaCaGoc.Request.Id}")" Component="chkReplace" Style="font-size:0.85rem;" />
+                        </RadzenStack>
+                    }
                 </RadzenStack>
             }
         </RadzenCard>
@@ -321,6 +340,11 @@ else
     [SupplyParameterFromQuery(Name = "termId")] public int? QueryTermId { get; set; }
     [SupplyParameterFromQuery(Name = "tab")] public string? QueryTab { get; set; }
     [SupplyParameterFromQuery(Name = "slotId")] public int? QuerySlotId { get; set; }
+    [SupplyParameterFromQuery(Name = "fromDate")] public string? QueryFromDate { get; set; }
+    [SupplyParameterFromQuery(Name = "fromPeriod")] public int? QueryFromPeriod { get; set; }
+    [SupplyParameterFromQuery(Name = "toPeriod")] public int? QueryToPeriod { get; set; }
+    [SupplyParameterFromQuery(Name = "roomId")] public int? QueryRoomId { get; set; }
+    [SupplyParameterFromQuery(Name = "capacity")] public int? QueryCapacity { get; set; }
 
     private record IntOpt(int Value, string Label);
     private record StrOpt(string Value, string Label);
@@ -398,12 +422,41 @@ else
     private List<IntOpt> PeriodOptions => Enumerable.Range(1, _maxPeriod).Select(p => new IntOpt(p, $"T{p}")).ToList();
     private List<IntOpt> WeekFilterOptions(bool isExam) => new List<IntOpt> { new(0, "-- Tất cả tuần --") }.Concat(SourceSlotsBase(isExam).Select(s => s.WeekNumber).Distinct().OrderBy(w => w).Select(w => new IntOpt(w, $"Tuần {w}"))).ToList();
     private List<IntOpt> SubjectFilterOptions(bool isExam) => new List<IntOpt> { new(0, "-- Tất cả môn --") }.Concat(SourceSlotsBase(isExam).Where(s => s.Subject != null).Select(s => s.Subject!).DistinctBy(s => s.Id).OrderBy(s => s.Name).Select(s => new IntOpt(s.Id, $"{s.ShortCode} — {s.Name}"))).ToList();
-    private List<IntOpt> SourceSlotOptions(bool isExam) => new List<IntOpt> { new(0, "-- Chọn ca gốc --") }.Concat(FilteredSourceSlots(isExam).Select(s => new IntOpt(s.Id, $"T{s.WeekNumber} · {HienThiNhanTiengViet.LayTenThu(s.DayOfWeek)} · T{s.StartPeriod}-{s.StartPeriod + s.PeriodCount - 1} · {s.ClassGroup?.Code} · {s.Subject?.ShortCode} · {s.Teacher?.FullName} · {s.Room?.Code}"))).ToList();
+    private bool _replaceExisting;
+    private YeuCauDoiLichViewDto? PhieuChoCuaCaGoc => _sourceSlotId <= 0 ? null :
+        _items.FirstOrDefault(i => i.Request.SourceSlotId == _sourceSlotId && i.Request.TrainingDeptStatus == ApprovalStepStatus.Pending);
+
+    private List<IntOpt> SourceSlotOptions(bool isExam) => new List<IntOpt> { new(0, "-- Chọn ca gốc --") }.Concat(FilteredSourceSlots(isExam).Select(s =>
+    {
+        var pend = _items.FirstOrDefault(i => i.Request.SourceSlotId == s.Id && i.Request.TrainingDeptStatus == ApprovalStepStatus.Pending);
+        var pendTag = pend is not null ? $" [Đang chờ #{pend.Request.Id}]" : "";
+        return new IntOpt(s.Id, $"T{s.WeekNumber} · {HienThiNhanTiengViet.LayTenThu(s.DayOfWeek)} · T{s.StartPeriod}-{s.StartPeriod + s.PeriodCount - 1} · {s.ClassGroup?.Code} · {s.Subject?.ShortCode} · {s.Teacher?.FullName} · {s.Room?.Code}{pendTag}");
+    })).ToList();
     private List<IntOpt> SwapCandidateOptions(bool isExam) => new List<IntOpt> { new(0, "-- Chọn ca đổi chéo --") }.Concat(_swapCandidates.Where(x => x.SlotId != _sourceSlotId && x.IsExam == isExam).Select(x => new IntOpt(x.SlotId, string.IsNullOrWhiteSpace(x.Label) ? $"T{x.WeekNumber} · {HienThiNhanTiengViet.LayTenThu(x.DayOfWeek)} · T{x.StartPeriod}-{x.StartPeriod + x.PeriodCount - 1} · {x.ClassCode} · {x.SubjectShortCode} · {x.TeacherName} · {x.RoomCode}" : x.Label))).ToList();
+
+    private DateTime? NgayDichDuKien
+    {
+        get
+        {
+            var term = _terms.FirstOrDefault(t => t.Id == _termId);
+            return term is null ? null : HienThiNhanTiengViet.TinhNgayTuTuanVaThu(term.StartDate, _newWeek, _newDay);
+        }
+    }
 
     private IEnumerable<ScheduleSlot> SourceSlotsBase(bool isExamTab)
     {
-        IEnumerable<ScheduleSlot> q = _allSlots.Where(s => s.IsExam == isExamTab);
+        var term = _terms.FirstOrDefault(t => t.Id == _termId);
+        var now = DateTime.Now;
+        IEnumerable<ScheduleSlot> q = _allSlots.Where(s => s.IsExam == isExamTab && s.ExecutionStatus is not (SlotExecutionStatus.DaDay or SlotExecutionStatus.DayBu));
+        if (term is not null)
+        {
+            q = q.Where(s =>
+            {
+                var date = (s.SpecificDate ?? HienThiNhanTiengViet.TinhNgayTuTuanVaThu(term.StartDate, s.WeekNumber, s.DayOfWeek)).Date;
+                var (start, _, _) = CauHinhKhungGio.LayKhungGioTiet(s.StartPeriod);
+                return date + start > now;
+            });
+        }
         if (_role == UserRole.GiaoVien && _teacherId.HasValue) q = q.Where(s => s.TeacherId == _teacherId.Value || s.SecondProctorId == _teacherId.Value);
         return q;
     }
@@ -449,6 +502,16 @@ else
         _lastQuerySlotId = QuerySlotId;
 
         if (QueryTab is "study" or "exam" or "room") ChonTab(QueryTab);
+        if (QueryTab == "room" && !IsApproverOnly)
+        {
+            if (DateTime.TryParse(QueryFromDate, out var qd)) { _fromDate = qd.Date; _toDate = qd.Date; }
+            if (QueryFromPeriod.HasValue) _fromPeriod = Math.Clamp(QueryFromPeriod.Value, 1, _maxPeriod);
+            if (QueryToPeriod.HasValue) _toPeriod = Math.Clamp(QueryToPeriod.Value, _fromPeriod, _maxPeriod);
+            if (QueryCapacity.HasValue && QueryCapacity.Value > 0) _attendeeCount = QueryCapacity.Value;
+            await TimPhongTrongAsync();
+            if (QueryRoomId.HasValue && _availability.Any(r => r.RoomId == QueryRoomId.Value && r.ConTrong && r.DuSucChua))
+                _selectedRoomId = QueryRoomId.Value;
+        }
         if (QuerySlotId is > 0 && !IsApproverOnly)
         {
             var matched = _allSlots.FirstOrDefault(s => s.Id == QuerySlotId.Value);
@@ -590,7 +653,7 @@ else
     private TaoYeuCauDoiLichDto BuildDto() => new(
         _termId, _versionId, _reqType, _sourceSlotId,
         _reqType == ScheduleChangeType.DoiCheoGiaoVien && _targetSlotId > 0 ? _targetSlotId : null,
-        _newWeek, _newDay, _newPeriod, _newRoomId, _reason);
+        _newWeek, _newDay, _newPeriod, _newRoomId, _reason, _replaceExisting);
 
     private async Task KiemTraXungDotAsync()
     {
@@ -623,7 +686,7 @@ else
     private async Task GuiDeXuatAsync()
     {
         if (_busy) return; _busy = true;
-        try { var res = await DichVuOps.TaoYeuCauDoiLichAsync(BuildDto()); ThongBaoKetQua(res, "Đề xuất đổi lịch"); if (_ok) { _reason = ""; DatLaiCaGoc(); await TaiDuLieuAsync(); } }
+        try { var res = await DichVuOps.TaoYeuCauDoiLichAsync(BuildDto()); ThongBaoKetQua(res, "Đề xuất đổi lịch"); if (_ok) { _reason = ""; _replaceExisting = false; DatLaiCaGoc(); await TaiDuLieuAsync(); } }
         finally { _busy = false; }
     }
 

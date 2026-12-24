@@ -18,19 +18,14 @@
           "Tổng quan hệ thống")
     </RadzenText>
     <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap">
-        <RadzenButton Text="Tra cứu TKB của tôi" Icon="calendar_month" ButtonStyle="ButtonStyle.Light" Click='() => Nav.NavigateTo("/lookup")' />
         <AuthorizeView Roles="Khoa,GiaoVien,SinhVien">
             <RadzenButton Text="Xin đổi lịch & Mượn phòng" Icon="swap_horiz" ButtonStyle="ButtonStyle.Primary" Click='() => Nav.NavigateTo("/requests")' />
         </AuthorizeView>
         <AuthorizeView Roles="LanhDao">
             <RadzenButton Text="Ký duyệt lịch & Lịch nghỉ" Icon="verified" ButtonStyle="ButtonStyle.Primary" Click='() => Nav.NavigateTo("/approvals")' />
-            <RadzenButton Text="Duyệt đổi lịch & Mượn phòng" Icon="swap_horiz" ButtonStyle="ButtonStyle.Light" Click='() => Nav.NavigateTo("/requests")' />
-            <RadzenButton Text="Báo cáo tổng kết" Icon="description" ButtonStyle="ButtonStyle.Light" Click='() => Nav.NavigateTo("/reports")' />
         </AuthorizeView>
         <AuthorizeView Roles="Admin">
             <RadzenButton Text="Xếp lịch tự động" Icon="auto_awesome" ButtonStyle="ButtonStyle.Primary" Click='() => Nav.NavigateTo("/scheduler")' />
-            <RadzenButton Text="Duyệt đổi lịch & Mượn phòng" Icon="swap_horiz" ButtonStyle="ButtonStyle.Light" Click='() => Nav.NavigateTo("/requests")' />
-            <RadzenButton Text="Thống kê sự kiện" Icon="warning" ButtonStyle="ButtonStyle.Warning" Click='() => Nav.NavigateTo("/event-report")' />
         </AuthorizeView>
     </RadzenStack>
 </RadzenStack>
@@ -129,9 +124,13 @@ else if (_vaiTroHienTai == UserRole.Admin && _thongKeTongQuan is not null)
                         <RadzenLink Path="/emergency" Style="text-decoration:none; color:inherit;">
                             <RadzenCard Variant="Variant.Outlined" Style="padding:0.65rem 0.85rem;">
                                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
-                                    <span>Yêu cầu điều chỉnh & học bù</span>
+                                    <span>Học bù đã trình chờ duyệt</span>
                                     <RadzenBadge BadgeStyle="@(_choDuyetHocBu > 0 ? BadgeStyle.Warning : BadgeStyle.Success)" Text="@_choDuyetHocBu.ToString()" />
                                 </RadzenStack>
+                                @if (_dangLapHocBu > 0)
+                                {
+                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-text-secondary-color);">Đang lập phương án: @_dangLapHocBu</RadzenText>
+                                }
                             </RadzenCard>
                         </RadzenLink>
                         <RadzenLink Path="/approvals" Style="text-decoration:none; color:inherit;">
@@ -226,7 +225,7 @@ else if (_vaiTroHienTai == UserRole.LanhDao)
         <RadzenColumn Size="12" SizeSM="6" SizeLG="3"><RadzenCard Variant="Variant.Outlined"><RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center"><RadzenStack Gap="0.1rem"><RadzenText TextStyle="TextStyle.Overline" Text="TKB chờ ký duyệt" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" class="mono" Style="margin:0; font-weight:800;">@_choDuyetTkb</RadzenText><RadzenText TextStyle="TextStyle.Caption" Text="Trạng thái chờ duyệt" /></RadzenStack><RadzenIcon Icon="verified" Style="font-size:2rem; color:var(--rz-primary);" /></RadzenStack></RadzenCard></RadzenColumn>
         <RadzenColumn Size="12" SizeSM="6" SizeLG="3"><RadzenCard Variant="Variant.Outlined"><RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center"><RadzenStack Gap="0.1rem"><RadzenText TextStyle="TextStyle.Overline" Text="Lịch nghỉ trường chờ duyệt" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" class="mono" Style="margin:0; font-weight:800;">@_choDuyetNghiTruong</RadzenText><RadzenText TextStyle="TextStyle.Caption" Text="Nghỉ lễ / sự kiện năm học" /></RadzenStack><RadzenIcon Icon="calendar_month" Style="font-size:2rem; color:var(--rz-primary);" /></RadzenStack></RadzenCard></RadzenColumn>
         <RadzenColumn Size="12" SizeSM="6" SizeLG="3"><RadzenCard Variant="Variant.Outlined"><RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center"><RadzenStack Gap="0.1rem"><RadzenText TextStyle="TextStyle.Overline" Text="Lịch nghỉ / bận GV chờ duyệt" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" class="mono" Style="margin:0; font-weight:800;">@_choDuyetLichBanGv</RadzenText><RadzenText TextStyle="TextStyle.Caption" Text="Đăng ký của giảng viên" /></RadzenStack><RadzenIcon Icon="groups" Style="font-size:2rem; color:var(--rz-primary);" /></RadzenStack></RadzenCard></RadzenColumn>
-        <RadzenColumn Size="12" SizeSM="6" SizeLG="3"><RadzenCard Variant="Variant.Outlined"><RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center"><RadzenStack Gap="0.1rem"><RadzenText TextStyle="TextStyle.Overline" Text="Học bù đột xuất chờ duyệt" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" class="mono" Style="margin:0; font-weight:800;">@_choDuyetHocBu</RadzenText><RadzenText TextStyle="TextStyle.Caption" Text="Phương án học bù cần duyệt" /></RadzenStack><RadzenIcon Icon="warning" Style="font-size:2rem; color:var(--rz-warning);" /></RadzenStack></RadzenCard></RadzenColumn>
+        <RadzenColumn Size="12" SizeSM="6" SizeLG="3"><RadzenCard Variant="Variant.Outlined"><RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center"><RadzenStack Gap="0.1rem"><RadzenText TextStyle="TextStyle.Overline" Text="Học bù đã trình chờ duyệt" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" class="mono" Style="margin:0; font-weight:800;">@_choDuyetHocBu</RadzenText><RadzenText TextStyle="TextStyle.Caption" Text="@($"Đang lập PA: {_dangLapHocBu}")" /></RadzenStack><RadzenIcon Icon="warning" Style="font-size:2rem; color:var(--rz-warning);" /></RadzenStack></RadzenCard></RadzenColumn>
     </RadzenRow>
 
     <RadzenRow Gap="1rem">
@@ -318,11 +317,17 @@ else if (_vaiTroHienTai == UserRole.Khoa)
 else if (_vaiTroHienTai == UserRole.GiaoVien && _duLieuCaNhan is not null)
 {
     var cacBuoiDayCaNhan = _duLieuCaNhan.DanhSachBuoiHoc.Where(b => !b.IsExam && b.Status != SlotStatus.CancelledByEvent).ToList();
+    var cacBuoiHoan = _duLieuCaNhan.DanhSachBuoiHoc.Where(b => !b.IsExam && b.Status == SlotStatus.CancelledByEvent).ToList();
+    var cacCaThi = _duLieuCaNhan.DanhSachBuoiHoc.Where(b => b.IsExam && b.Status != SlotStatus.CancelledByEvent).ToList();
+    var tietDaDay = cacBuoiDayCaNhan.Where(b => b.ExecutionStatus == SlotExecutionStatus.DaDay).Sum(b => b.PeriodCount);
+    var tietDayBu = cacBuoiDayCaNhan.Where(b => b.ExecutionStatus == SlotExecutionStatus.DayBu).Sum(b => b.PeriodCount);
+    var tietQuaGioChuaXn = _duLieuCaNhan.NamHoc is null ? 0 : cacBuoiDayCaNhan.Where(b => b.ExecutionStatus == SlotExecutionStatus.ChuaDay && ((b.SpecificDate ?? DieuChinhLich.Ngay(_duLieuCaNhan.NamHoc, b.WeekNumber, b.DayOfWeek)).Date + CauHinhKhungGio.LayKhoangGioBuoi(b.StartPeriod, b.PeriodCount, _duLieuCaNhan.CauHinhLich.MorningPeriods).End) < DateTime.Now).Sum(b => b.PeriodCount);
+    var caDaCoiThi = cacCaThi.Count(b => b.ExecutionStatus == SlotExecutionStatus.DaDay);
     <RadzenRow Gap="0.75rem" class="rz-mb-3">
-        <RadzenColumn Size="6" SizeLG="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Overline" Text="Lớp phụ trách" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" class="mono" Style="margin:0; font-weight:800;">@cacBuoiDayCaNhan.Select(b => b.ClassGroupId).Distinct().Count()</RadzenText></RadzenCard></RadzenColumn>
-        <RadzenColumn Size="6" SizeLG="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Overline" Text="Môn giảng dạy" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" class="mono" Style="margin:0; font-weight:800;">@_duLieuCaNhan.DanhSachPhanCong.Select(pc => pc.SubjectId).Distinct().Count()</RadzenText></RadzenCard></RadzenColumn>
-        <RadzenColumn Size="6" SizeLG="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Overline" Text="Số buổi dạy cả năm" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" class="mono" Style="margin:0; font-weight:800;">@cacBuoiDayCaNhan.Count</RadzenText></RadzenCard></RadzenColumn>
-        <RadzenColumn Size="6" SizeLG="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Overline" Text="Tổng số tiết dạy" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" class="mono" Style="margin:0; font-weight:800;">@cacBuoiDayCaNhan.Sum(b => b.PeriodCount)</RadzenText></RadzenCard></RadzenColumn>
+        <RadzenColumn Size="6" SizeLG="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Overline" Text="Tiết đã xếp" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" class="mono" Style="margin:0; font-weight:800;">@cacBuoiDayCaNhan.Sum(b => b.PeriodCount)</RadzenText><RadzenText TextStyle="TextStyle.Caption" Text="@($"{cacBuoiDayCaNhan.Select(b => b.ClassGroupId).Distinct().Count()} lớp · {_duLieuCaNhan.DanhSachPhanCong.Select(pc => pc.SubjectId).Distinct().Count()} môn")" /></RadzenCard></RadzenColumn>
+        <RadzenColumn Size="6" SizeLG="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Overline" Text="Đã dạy / Dạy bù" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" class="mono" Style="margin:0; font-weight:800;">@tietDaDay / @tietDayBu</RadzenText><RadzenText TextStyle="TextStyle.Caption" Text="Tiết thực hiện đã xác nhận" /></RadzenCard></RadzenColumn>
+        <RadzenColumn Size="6" SizeLG="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Overline" Text="Hoãn / Quá giờ chưa XN" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" class="mono" Style="margin:0; font-weight:800;">@cacBuoiHoan.Count / @tietQuaGioChuaXn</RadzenText><RadzenText TextStyle="TextStyle.Caption" Text="Buổi hoãn · Tiết quá giờ" /></RadzenCard></RadzenColumn>
+        <RadzenColumn Size="6" SizeLG="3"><RadzenCard Variant="Variant.Outlined"><RadzenText TextStyle="TextStyle.Overline" Text="Ca coi thi (KH / Đã)" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" class="mono" Style="margin:0; font-weight:800;">@cacCaThi.Count / @caDaCoiThi</RadzenText><RadzenText TextStyle="TextStyle.Caption" Text="Kế hoạch / Đã xác nhận" /></RadzenCard></RadzenColumn>
     </RadzenRow>
     <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-3">Chế độ bảo mật cá nhân: Bạn chỉ xem được dữ liệu giảng dạy và thông báo thuộc về cá nhân mình.</RadzenAlert>
 }
@@ -357,10 +362,37 @@ else if (_vaiTroHienTai == UserRole.SinhVien && _duLieuCaNhan is not null)
                 {
                     <RadzenButton Text="Báo bận đột xuất" Icon="event_busy" ButtonStyle="ButtonStyle.Warning" Size="ButtonSize.Small" Click='() => Nav.NavigateTo("/training")' />
                 }
-                <RadzenButton Text="Tra cứu lịch" Icon="calendar_month" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click='() => Nav.NavigateTo("/lookup")' />
+                <RadzenButton Text="Tra cứu lịch" Icon="calendar_month" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click='() => Nav.NavigateTo($"/lookup?week={_tuanXem}")' />
             </RadzenStack>
         </RadzenStack>
-        @if (buoiHomNay.Count == 0)
+        @if (_thieuLienKetHoSo)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
+                Tài khoản của bạn chưa được liên kết hồ sơ giảng viên/lớp học. Vui lòng liên hệ Quản trị viên để liên kết hồ sơ trước khi xem lịch.
+            </RadzenAlert>
+        }
+        else if (!string.IsNullOrEmpty(_loiTaiLichCaNhan))
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-2">
+                <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem">
+                    <span>
+                        <b>Chưa tải được lịch:</b> @_loiTaiLichCaNhan
+                        @if (_lanTaiCaNhanCuoi.HasValue)
+                        {
+                            <span style="margin-left:0.4rem; font-size:0.85em;">(Đang hiển thị dữ liệu cũ lúc @_lanTaiCaNhanCuoi.Value.ToString("HH:mm:ss"))</span>
+                        }
+                    </span>
+                    <RadzenButton Text="Thử lại" Icon="refresh" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="TaiDuLieuCaNhanAsync" />
+                </RadzenStack>
+            </RadzenAlert>
+        }
+        else if (_duLieuCaNhan?.PhienBanLich is null)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
+                Năm học hiện hành chưa có thời khóa biểu được công bố.
+            </RadzenAlert>
+        }
+        else if (buoiHomNay.Count == 0)
         {
             <RadzenText TextStyle="TextStyle.Body2" Style="color:var(--rz-text-secondary-color);">Hôm nay bạn không có tiết học/dạy nào.</RadzenText>
         }
@@ -399,7 +431,7 @@ else if (_vaiTroHienTai == UserRole.SinhVien && _duLieuCaNhan is not null)
             </RadzenStack>
             <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
                 <RadzenDropDown TValue="int" Data="@DanhSachTuan" TextProperty="Label" ValueProperty="Week" @bind-Value="_tuanXem" Style="width:190px;" />
-                <RadzenButton Text="Xem đủ 52 tuần" Icon="arrow_forward" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click='() => Nav.NavigateTo("/lookup")' />
+                <RadzenButton Text="Xem đủ 52 tuần" Icon="arrow_forward" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click='() => Nav.NavigateTo("/lookup?view=annual")' />
             </RadzenStack>
         </RadzenStack>
         @if (_duLieuCaNhan?.PhienBanLich is null)
@@ -434,9 +466,13 @@ else if (_vaiTroHienTai == UserRole.SinhVien && _duLieuCaNhan is not null)
                     <RadzenDataGridColumn TItem="ScheduleSlot" Title="Phòng" Width="100px">
                         <Template Context="b"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@(b.Room?.Code ?? "")" /></Template>
                     </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="ScheduleSlot" Title="Loại" Width="140px">
+                    <RadzenDataGridColumn TItem="ScheduleSlot" Title="Loại" Width="150px">
                         <Template Context="b">
-                            @if (b.IsExam)
+                            @if (b.Status == SlotStatus.CancelledByEvent)
+                            {
+                                <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="Đã hoãn" />
+                            }
+                            else if (b.IsExam)
                             {
                                 var roleLbl = _vaiTroHienTai == UserRole.GiaoVien ? (b.TeacherId == _maGiaoVienHienTai ? " · CBCT 1" : (b.SecondProctorId == _maGiaoVienHienTai ? " · CBCT 2" : "")) : "";
                                 <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="@($"Thi{roleLbl}")" />
@@ -491,19 +527,23 @@ else if (_vaiTroHienTai == UserRole.SinhVien && _duLieuCaNhan is not null)
     private bool _daTaiXong;
     private UserRole _vaiTroHienTai = UserRole.SinhVien;
     private int? _maGiaoVienHienTai;
+    private int? _maLopHocHienTai;
     private AcademicTerm? _namHocHienTai;
     private ThongKeTongQuan? _thongKeTongQuan;
     private DuLieuThoiKhoaBieuNam? _duLieuCaNhan;
+    private string _loiTaiLichCaNhan = "";
+    private bool _thieuLienKetHoSo;
+    private DateTime? _lanTaiCaNhanCuoi;
     private List<SystemNotification> _danhSachThongBao = new();
     private int _tuanXem = 1;
-    private int _choDuyetTkb, _choDuyetNghiTruong, _choDuyetLichBanGv, _choDuyetHocBu, _soXungDotHienTai;
+    private int _choDuyetTkb, _choDuyetNghiTruong, _choDuyetLichBanGv, _choDuyetHocBu, _dangLapHocBu, _soXungDotHienTai;
 
     private List<TuanOption> DanhSachTuan => Enumerable.Range(1, Math.Max(1, _namHocHienTai?.TotalWeeks ?? 52))
         .Select(w => new TuanOption(w, _namHocHienTai is not null ? $"Tuần {w} ({DieuChinhLich.Ngay(_namHocHienTai, w, 2):dd/MM})" : $"Tuần {w}"))
         .ToList();
 
     private List<ScheduleSlot> BuoiTrongTuanXem => _duLieuCaNhan?.DanhSachBuoiHoc
-        .Where(b => b.WeekNumber == _tuanXem && b.Status != SlotStatus.CancelledByEvent)
+        .Where(b => b.WeekNumber == _tuanXem)
         .OrderBy(b => b.DayOfWeek)
         .ThenBy(b => b.StartPeriod)
         .ToList() ?? new();
@@ -524,6 +564,7 @@ else if (_vaiTroHienTai == UserRole.SinhVien && _duLieuCaNhan is not null)
             var (maNguoiDung, vaiTro, _, maGiaoVien, maLopHoc) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(TrangThaiXacThucTask);
             _vaiTroHienTai = vaiTro;
             _maGiaoVienHienTai = maGiaoVien;
+            _maLopHocHienTai = maLopHoc;
             _namHocHienTai = await DichVuDanhMuc.LayNamHocHienHanhAsync();
 
             if (_namHocHienTai is not null)
@@ -536,7 +577,8 @@ else if (_vaiTroHienTai == UserRole.SinhVien && _duLieuCaNhan is not null)
                     var suKienDotXuat = await DichVuSuKien.LayDanhSachSuKienAsync(_namHocHienTai.Id);
                     _choDuyetTkb = phienBans.Count(v => v.Status == TimetableStatus.PendingApproval);
                     _choDuyetLichBanGv = lichBanGv.Count(x => !x.IsApproved);
-                    _choDuyetHocBu = suKienDotXuat.Count(x => x.Status is EventStatus.PendingApproval or EventStatus.MakeupProposed);
+                    _choDuyetHocBu = suKienDotXuat.Count(x => x.Status == EventStatus.PendingApproval);
+                    _dangLapHocBu = suKienDotXuat.Count(x => x.Status == EventStatus.MakeupProposed);
                     if (_thongKeTongQuan?.PhienBanDangCongBo is not null)
                         _soXungDotHienTai = (await DichVuQuyTrinh.KiemTraPhienBanAsync(_thongKeTongQuan.PhienBanDangCongBo.Id)).DanhSachXungDotCung.Count;
                 }
@@ -550,15 +592,12 @@ else if (_vaiTroHienTai == UserRole.SinhVien && _duLieuCaNhan is not null)
                     _choDuyetTkb = phienBans.Count(v => v.Status == TimetableStatus.PendingApproval);
                     _choDuyetNghiTruong = suKienNam.Count(x => !x.IsApproved);
                     _choDuyetLichBanGv = lichBanGv.Count(x => !x.IsApproved);
-                    _choDuyetHocBu = suKienDotXuat.Count(x => x.Status is EventStatus.PendingApproval or EventStatus.MakeupProposed);
+                    _choDuyetHocBu = suKienDotXuat.Count(x => x.Status == EventStatus.PendingApproval);
+                    _dangLapHocBu = suKienDotXuat.Count(x => x.Status == EventStatus.MakeupProposed);
                 }
-                else if (vaiTro == UserRole.GiaoVien && maGiaoVien.HasValue)
+                else if (vaiTro is UserRole.GiaoVien or UserRole.SinhVien)
                 {
-                    _duLieuCaNhan = await DichVuTraCuu.LayDuLieuThoiKhoaBieuNamAsync(_namHocHienTai.Id, maGiaoVien: maGiaoVien.Value, baoGomLichThi: true);
-                }
-                else if (vaiTro == UserRole.SinhVien && maLopHoc.HasValue)
-                {
-                    _duLieuCaNhan = await DichVuTraCuu.LayDuLieuThoiKhoaBieuNamAsync(_namHocHienTai.Id, maLopHoc: maLopHoc.Value, baoGomLichThi: true, gopLopLienQuan: true);
+                    await TaiDuLieuCaNhanAsync();
                 }
                 int diffDays = (DateTime.Today - _namHocHienTai.StartDate.Date).Days;
                 _tuanXem = diffDays < 0 ? 1 : Math.Clamp(diffDays / 7 + 1, 1, Math.Max(1, _namHocHienTai.TotalWeeks));
@@ -574,6 +613,38 @@ else if (_vaiTroHienTai == UserRole.SinhVien && _duLieuCaNhan is not null)
         finally
         {
             _daTaiXong = true;
+        }
+    }
+
+    private async Task TaiDuLieuCaNhanAsync()
+    {
+        if (_namHocHienTai is null) return;
+        if (_vaiTroHienTai == UserRole.GiaoVien && !_maGiaoVienHienTai.HasValue)
+        {
+            _thieuLienKetHoSo = true;
+            _loiTaiLichCaNhan = "";
+            return;
+        }
+        if (_vaiTroHienTai == UserRole.SinhVien && !_maLopHocHienTai.HasValue)
+        {
+            _thieuLienKetHoSo = true;
+            _loiTaiLichCaNhan = "";
+            return;
+        }
+
+        _thieuLienKetHoSo = false;
+        var res = _vaiTroHienTai == UserRole.GiaoVien
+            ? await DichVuTraCuu.TryLayDuLieuThoiKhoaBieuNamAsync(_namHocHienTai.Id, maGiaoVien: _maGiaoVienHienTai!.Value, baoGomLichThi: true)
+            : await DichVuTraCuu.TryLayDuLieuThoiKhoaBieuNamAsync(_namHocHienTai.Id, maLopHoc: _maLopHocHienTai!.Value, baoGomLichThi: true, gopLopLienQuan: true);
+        if (res.ThanhCong && res.DuLieu is not null)
+        {
+            _duLieuCaNhan = res.DuLieu;
+            _loiTaiLichCaNhan = "";
+            _lanTaiCaNhanCuoi = DateTime.Now;
+        }
+        else
+        {
+            _loiTaiLichCaNhan = string.IsNullOrWhiteSpace(res.ThongBaoLoi) ? "Không thể tải lịch cá nhân từ máy chủ API." : res.ThongBaoLoi;
         }
     }
 }

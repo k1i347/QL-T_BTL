@@ -385,6 +385,7 @@ public class ChiTietKhaThiDot
 
 public class BaoCaoDoKhaThi
 {
+    public bool DuDuLieuKiemTra { get; set; } = true;
     public int AcademicTermId { get; set; }
     public int? PlanId { get; set; }
     public string KetLuanChung { get; set; } = "KhaThi";
@@ -442,6 +443,11 @@ public class KetQuaKiemTraDauVaoDot
     public int SoSuKienNghiRieng { get; set; }
     public int SoPhanCongNam { get; set; }
     public int SoPhanCongChuaGv { get; set; }
+    public int SoHocPhanDuKien { get; set; }
+    public int SoHocPhanThieuPhanNam { get; set; }
+    public int SoHocPhanThieuTiet { get; set; }
+    public int SoHocPhanTrungLap { get; set; }
+    public List<string> DanhSachThieuChiTiet { get; set; } = new();
     public List<string> CanhBao { get; set; } = new();
     public bool SanSang => CanhBao.Count == 0;
 }
@@ -455,7 +461,16 @@ public class TienDoPhanCongKhoaDto
     public int DaPhanGiaoVien { get; set; }
     public int ChuaPhanGiaoVien { get; set; }
     public double TyLeHoanThanh { get; set; }
+    public int SoHocPhanDuKien { get; set; }
+    public string TrangThaiTienDo { get; set; } = "KhongThamGia";
 }
+
+public record TrangThaiKhoaPhanCongDto(
+    int AssignmentId,
+    bool DaKhoa,
+    string LyDoKhoa,
+    string TenDotKhoa,
+    string LopGocGayKhoa);
 
 public class TanSuatDonViChiTietDto
 {
@@ -571,7 +586,8 @@ public record TaoYeuCauDoiLichDto(
     int NewDayOfWeek,
     int NewStartPeriod,
     int NewRoomId,
-    string Reason);
+    string Reason,
+    bool ReplaceExisting = false);
 public record DuyetHaiCapDto(bool Approved, string? RejectReason = null);
 public record TaoYeuCauMuonPhongDto(
     int AcademicTermId,

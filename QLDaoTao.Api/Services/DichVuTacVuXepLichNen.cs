@@ -6,6 +6,10 @@ public class TrangThaiTacVuXepLich
 {
     public string JobId { get; init; } = Guid.NewGuid().ToString("N")[..12];
     public int TermId { get; init; }
+    public int? PlanId { get; init; }
+    public string? PlanName { get; init; }
+    public int StartedByUserId { get; init; }
+    public string StartedByName { get; init; } = "";
     public string TrangThai { get; set; } = "Running"; // Running, Completed, Failed, Cancelled
     public int PhanTram { get; set; }
     public string GiaiDoan { get; set; } = "Đang khởi tạo...";
@@ -32,17 +36,29 @@ public class DichVuTacVuXepLichNen(IServiceScopeFactory scopeFactory)
         int? preserveFromVersionId,
         int? fromWeek,
         bool allowOutOfPhase,
-        int? planId = null)
+        int? planId = null,
+        string? planName = null,
+        string? startedByName = null)
     {
         if (_activeTermJobs.TryGetValue(termId, out var existingId) &&
             _jobs.TryGetValue(existingId, out var existing) &&
             existing.TrangThai == "Running")
         {
-            return (false, $"Đang có một tác vụ xếp lịch (#{existingId}) chạy cho năm học này. Vui lòng chờ hoàn tất hoặc hủy trước.", existing);
+            var nhanDot = !string.IsNullOrWhiteSpace(existing.PlanName)
+                ? $"đợt '{existing.PlanName}'"
+                : (existing.PlanId.HasValue ? $"đợt #{existing.PlanId}" : "toàn năm học");
+            return (false, $"Đang có tác vụ xếp lịch (#{existingId}) cho {nhanDot} (bắt đầu bởi {(string.IsNullOrWhiteSpace(existing.StartedByName) ? $"User#{existing.StartedByUserId}" : existing.StartedByName)} lúc {existing.StartedAtUtc.ToLocalTime():HH:mm:ss}). Vui lòng chờ hoàn tất hoặc hủy trước.", existing);
         }
 
         DonJobCu();
-        var job = new TrangThaiTacVuXepLich { TermId = termId };
+        var job = new TrangThaiTacVuXepLich
+        {
+            TermId = termId,
+            PlanId = planId,
+            PlanName = planName,
+            StartedByUserId = userId,
+            StartedByName = startedByName ?? ""
+        };
         _jobs[job.JobId] = job;
         if (!_activeTermJobs.TryAdd(termId, job.JobId))
         {

@@ -57,8 +57,8 @@
                                 }
                                 else if (_phienBanHienTai.Status is TimetableStatus.Draft or TimetableStatus.Rejected)
                                 {
-                                    <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Dự thảo · Có thể sửa" />
-                                    <RadzenButton Text="Trình duyệt" Icon="send" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Success" Click="TrinhBanDieuChinhAsync" />
+                                    <RadzenBadge BadgeStyle="@(_phienBanHienTai.Status == TimetableStatus.Rejected ? BadgeStyle.Danger : BadgeStyle.Info)" Text="@(_phienBanHienTai.Status == TimetableStatus.Rejected ? "Bị trả lại · Sửa & trình lại" : "Dự thảo · Có thể sửa")" />
+                                    <RadzenButton Text="@(_phienBanHienTai.Status == TimetableStatus.Rejected ? "Trình lại" : "Trình duyệt")" Icon="send" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Success" Click="TrinhBanDieuChinhAsync" />
                                 }
                                 else
                                 {
@@ -147,20 +147,12 @@
             </RadzenCard>
         </RadzenTabsItem>
 
-        <RadzenTabsItem Text="Sao lưu & Phục hồi SQL Server">
+        <RadzenTabsItem Text="Sao lưu (Đã chuyển sang Vận hành)">
             <RadzenCard Variant="Variant.Outlined">
-                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap" class="rz-mb-3">
-                    <RadzenText TextStyle="TextStyle.H6" Text="Sao lưu & Phục hồi Cơ sở dữ liệu SQL Server (.bak)" Style="margin:0;" />
-                    <RadzenButton Text="Tạo bản sao lưu SQL Server ngay" Icon="backup" ButtonStyle="ButtonStyle.Primary" Click="TaoBanSaoLuuMoi" />
-                </RadzenStack>
-                <RadzenDataGrid TItem="BackupRow" Data="@BackupRows" Density="Density.Compact" EmptyText="Chưa có tệp sao lưu nào.">
-                    <Columns>
-                        <RadzenDataGridColumn TItem="BackupRow" Property="TenTep" Title="Tên tệp sao lưu (.bak)"><Template Context="b"><b>@b.TenTep</b></Template></RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="BackupRow" Title="Kích thước" Width="130px"><Template Context="b">@((b.KichThuocByte / 1024.0).ToString("N1")) KB</Template></RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="BackupRow" Title="Thời gian tạo" Width="175px"><Template Context="b">@b.ThoiGianTao.ToString("dd/MM/yyyy HH:mm:ss")</Template></RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="BackupRow" Title="Thao tác" Width="160px"><Template Context="b"><RadzenButton Text="Phục hồi bản này" Icon="restore" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Warning" Click="() => PhucHoiBanSaoLuu(b.TenTep)" /></Template></RadzenDataGridColumn>
-                    </Columns>
-                </RadzenDataGrid>
+                <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
+                    Chức năng Sao lưu &amp; Phục hồi toàn bộ CSDL SQL Server đã được tách riêng khỏi màn hình xếp lịch để tránh nhầm phạm vi tác động.
+                    <RadzenButton Text="Mở khu vực Vận hành Sao lưu" Icon="open_in_new" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Click='() => Nav.NavigateTo("/system-backup")' class="rz-ml-2" />
+                </RadzenAlert>
             </RadzenCard>
         </RadzenTabsItem>
     </Tabs>
@@ -178,6 +170,10 @@
 
     private int _tabIndex;
     [SupplyParameterFromQuery(Name = "termId")] public int? QueryTermId { get; set; }
+    [SupplyParameterFromQuery(Name = "versionId")] public int? QueryVersionId { get; set; }
+    [SupplyParameterFromQuery(Name = "classId")] public int? QueryClassId { get; set; }
+    [SupplyParameterFromQuery(Name = "classCode")] public string? QueryClassCode { get; set; }
+    [SupplyParameterFromQuery(Name = "subjectCode")] public string? QuerySubjectCode { get; set; }
     private int _maNamHocDangChon;
     private int _maPhienBanDangChon;
     private int _maLopDangXem;
@@ -204,13 +200,22 @@
     {
         _danhSachNamHoc = await DichVuDanhMuc.LayDanhSachNamHocAsync();
         _danhSachLop = await DichVuDanhMuc.LayDanhSachLopHocAsync();
-        _maLopDangXem = _danhSachLop.FirstOrDefault()?.Id ?? 0;
+        _maLopDangXem = QueryClassId.HasValue && _danhSachLop.Any(l => l.Id == QueryClassId.Value)
+            ? QueryClassId.Value
+            : (!string.IsNullOrWhiteSpace(QueryClassCode)
+                ? (_danhSachLop.FirstOrDefault(l => l.Code.Equals(QueryClassCode, StringComparison.OrdinalIgnoreCase))?.Id ?? (_danhSachLop.FirstOrDefault()?.Id ?? 0))
+                : (_danhSachLop.FirstOrDefault()?.Id ?? 0));
 
         var namHienHanh = DichVuQuanLyDanhMuc.ChonNamHoc(_danhSachNamHoc, QueryTermId);
         if (namHienHanh is not null)
         {
             _maNamHocDangChon = namHienHanh.Id;
             await TaiDuLieuNamHocAsync();
+        }
+        if (!string.IsNullOrWhiteSpace(QuerySubjectCode))
+        {
+            _thongBaoTrangThai = $"Đang mở phiên bản #{_maPhienBanDangChon} · lớp {QueryClassCode ?? _maLopDangXem.ToString()} để xử lý học phần {QuerySubjectCode}.";
+            _thaoTacThanhCong = true;
         }
         _danhSachBanSaoLuu = await DichVuQuyTrinh.LayDanhSachBanSaoLuuAsync();
     }
@@ -225,9 +230,11 @@
             .ToList();
         _nhatKyLuuVet = await DichVuQuyTrinh.LayNhatKyLuuVetAsync(_maNamHocDangChon);
         var phienBanUuTien = await DichVuTraCuu.LayMaPhienBanHienThiAsync(_maNamHocDangChon);
-        _maPhienBanDangChon = phienBanUuTien.HasValue && _danhSachPhienBan.Any(pb => pb.Id == phienBanUuTien.Value)
-            ? phienBanUuTien.Value
-            : (_danhSachPhienBan.FirstOrDefault()?.Id ?? 0);
+        _maPhienBanDangChon = QueryVersionId.HasValue && _danhSachPhienBan.Any(pb => pb.Id == QueryVersionId.Value)
+            ? QueryVersionId.Value
+            : (phienBanUuTien.HasValue && _danhSachPhienBan.Any(pb => pb.Id == phienBanUuTien.Value)
+                ? phienBanUuTien.Value
+                : (_danhSachPhienBan.FirstOrDefault()?.Id ?? 0));
         await TaiPhienBanDangChonAsync();
     }
 

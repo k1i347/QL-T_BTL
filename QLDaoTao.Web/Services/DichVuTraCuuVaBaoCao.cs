@@ -36,8 +36,48 @@ public record DongBaoCaoDieuChinh(DateTime ThoiGian, string HanhDong, string LyD
 
 public class DichVuTraCuuVaBaoCao(ApiClient api)
 {
+    public Task<ApiReadResult<ThongKeTongQuan>> TryLayThongKeTongQuanAsync(int maNamHoc)
+        => api.TryGetAsync<ThongKeTongQuan>($"api/reports/overview?termId={maNamHoc}");
+
     public async Task<ThongKeTongQuan> LayThongKeTongQuanAsync(int maNamHoc)
         => await api.GetAsync<ThongKeTongQuan>($"api/reports/overview?termId={maNamHoc}") ?? new ThongKeTongQuan();
+
+    public Task<ApiReadResult<DuLieuThoiKhoaBieuNam>> TryLayDuLieuThoiKhoaBieuNamAsync(
+        int maNamHoc,
+        int? maLopHoc = null,
+        int? maGiaoVien = null,
+        int? maPhongHoc = null,
+        int? maMonHoc = null,
+        bool chiLayLichBu = false,
+        int? maPhienBanCuThe = null,
+        bool baoGomLichThi = true,
+        int? tuTuan = null,
+        int? denTuan = null,
+        int? maKhoa = null,
+        string? toaNha = null,
+        int? maHocVienUserId = null,
+        bool gopLopLienQuan = true)
+    {
+        var qs = new List<string>
+        {
+            $"termId={maNamHoc}",
+            $"makeupOnly={chiLayLichBu.ToString().ToLowerInvariant()}",
+            $"includeExams={baoGomLichThi.ToString().ToLowerInvariant()}",
+            $"includeRelatedClasses={gopLopLienQuan.ToString().ToLowerInvariant()}"
+        };
+        if (maLopHoc.HasValue) qs.Add($"classId={maLopHoc.Value}");
+        if (maGiaoVien.HasValue) qs.Add($"teacherId={maGiaoVien.Value}");
+        if (maPhongHoc.HasValue) qs.Add($"roomId={maPhongHoc.Value}");
+        if (maMonHoc.HasValue) qs.Add($"subjectId={maMonHoc.Value}");
+        if (maPhienBanCuThe.HasValue) qs.Add($"versionId={maPhienBanCuThe.Value}");
+        if (tuTuan.HasValue) qs.Add($"fromWeek={tuTuan.Value}");
+        if (denTuan.HasValue) qs.Add($"toWeek={denTuan.Value}");
+        if (maKhoa.HasValue) qs.Add($"departmentId={maKhoa.Value}");
+        if (!string.IsNullOrWhiteSpace(toaNha)) qs.Add($"building={Uri.EscapeDataString(toaNha)}");
+        if (maHocVienUserId.HasValue) qs.Add($"studentUserId={maHocVienUserId.Value}");
+
+        return api.TryGetAsync<DuLieuThoiKhoaBieuNam>($"api/reports/timetable?{string.Join("&", qs)}");
+    }
 
     public async Task<DuLieuThoiKhoaBieuNam> LayDuLieuThoiKhoaBieuNamAsync(
         int maNamHoc,
@@ -79,17 +119,21 @@ public class DichVuTraCuuVaBaoCao(ApiClient api)
     public async Task<List<ScheduleSlot>> LayLichSapToiAsync(int maNamHoc, int soNgay = 7)
         => await api.GetAsync<List<ScheduleSlot>>($"api/reports/upcoming?termId={maNamHoc}&days={soNgay}") ?? new();
 
+    public async Task<ApiReadResult<int?>> TryLayMaPhienBanHienThiAsync(int maNamHoc, bool chiLayDaCongBo = false)
+    {
+        var res = await api.TryGetAsync<Dictionary<string, int?>>(
+            $"api/timetable/versions/display?termId={maNamHoc}&publishedOnly={chiLayDaCongBo.ToString().ToLowerInvariant()}");
+        if (!res.ThanhCong)
+            return ApiReadResult<int?>.Loi(res.ThongBaoLoi, res.StatusCode);
+        if (res.DuLieu != null && res.DuLieu.TryGetValue("versionId", out var vid))
+            return ApiReadResult<int?>.Ok(vid, res.StatusCode ?? 200);
+        return ApiReadResult<int?>.Ok(null, res.StatusCode ?? 200);
+    }
+
     public async Task<int?> LayMaPhienBanHienThiAsync(int maNamHoc, bool chiLayDaCongBo = false)
     {
-        var (ok, root, _) = await Task.Run(async () =>
-        {
-            var r = await api.GetAsync<Dictionary<string, int?>>(
-                $"api/timetable/versions/display?termId={maNamHoc}&publishedOnly={chiLayDaCongBo.ToString().ToLowerInvariant()}");
-            return (r != null, r, "");
-        });
-        if (ok && root != null && root.TryGetValue("versionId", out var vid))
-            return vid;
-        return null;
+        var res = await TryLayMaPhienBanHienThiAsync(maNamHoc, chiLayDaCongBo);
+        return res.ThanhCong ? res.DuLieu : null;
     }
 
     public async Task<List<ScheduleChange>> LayDanhSachDieuChinhPhienBanAsync(int maNamHoc, int? maPhienBanCuThe = null)

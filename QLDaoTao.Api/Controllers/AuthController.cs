@@ -18,7 +18,7 @@ public class AuthController(
     IConfiguration config) : ControllerBase
 {
     public record LoginDto(string Username, string Password);
-    public record CreateUserDto(string Username, string Password, string FullName, string? Email, string? Phone, UserRole Role, int? TeacherId, int? ClassGroupId, int? DepartmentId = null);
+    public record CreateUserDto(string Username, string Password, string FullName, string? Email, string? Phone, UserRole Role, int? TeacherId, int? ClassGroupId, int? DepartmentId = null, bool IsActive = true);
     public record UpdateUserDto(string Username, string FullName, string? Email, string? Phone, UserRole Role, int? TeacherId, int? ClassGroupId, bool IsActive, string? NewPassword, int? DepartmentId = null);
     public record UpdateProfileDto(string FullName, string Email, string Phone);
     public record ChangePasswordDto(string CurrentPassword, string NewPassword);
@@ -148,7 +148,8 @@ public class AuthController(
             Role = req.Role,
             TeacherId = req.TeacherId,
             ClassGroupId = req.ClassGroupId,
-            DepartmentId = req.DepartmentId
+            DepartmentId = req.DepartmentId,
+            IsActive = req.IsActive
         }, req.Password);
         return res.ThanhCong ? Ok(res) : BadRequest(res);
     }

@@ -8,9 +8,12 @@
 
 <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
     <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Bước 3: Khoa / Đơn vị phân công Giảng viên giảng dạy" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
-    <RadzenDropDown TValue="int" Data="@_terms" ValueProperty="Id" TextProperty="AcademicYear" @bind-Value="_termId" Change="@(_ => TaiDuLieuAsync())" Style="width:200px;">
-        <Template Context="nh">@nh.AcademicYear - @nh.Name</Template>
-    </RadzenDropDown>
+    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap">
+        <RadzenDropDown TValue="int" Data="@_terms" ValueProperty="Id" TextProperty="AcademicYear" @bind-Value="_termId" Change="@(_ => KhiDoiNamHocAsync())" Style="width:200px;">
+            <Template Context="nh">@nh.AcademicYear - @nh.Name</Template>
+        </RadzenDropDown>
+        <RadzenDropDown TValue="int?" Data="@_plans" ValueProperty="Id" TextProperty="Name" @bind-Value="_planId" Change="@(_ => TaiDuLieuAsync())" AllowClear="true" Placeholder="Tất cả đợt (cả năm)" Style="width:220px;" />
+    </RadzenStack>
 </RadzenStack>
 
 @if (!string.IsNullOrEmpty(_msg))
@@ -30,18 +33,53 @@
 <RadzenRow Gap="0.6rem" class="rz-mb-3">
     @foreach (var d in _progressList)
     {
+        var labelBadge = d.TrangThaiTienDo switch
+        {
+            "KhongThamGia" => "Không tham gia",
+            "ChuaNhanPhanNam" => $"0/{d.SoHocPhanDuKien} (Chưa nhận phân năm)",
+            "HoanThanh" => $"{d.DaPhanGiaoVien}/{Math.Max(d.TongPhanCong, d.SoHocPhanDuKien)} ({d.TyLeHoanThanh}%)",
+            _ => $"{d.DaPhanGiaoVien}/{Math.Max(d.TongPhanCong, d.SoHocPhanDuKien)} ({d.TyLeHoanThanh}%)"
+        };
+        var badgeStyle = d.TrangThaiTienDo switch
+        {
+            "KhongThamGia" => BadgeStyle.Light,
+            "ChuaNhanPhanNam" => BadgeStyle.Danger,
+            "HoanThanh" => BadgeStyle.Success,
+            _ => BadgeStyle.Warning
+        };
         <RadzenColumn Size="12" SizeSM="6" SizeMD="4" SizeXL="3">
             <RadzenCard Variant="Variant.Outlined" Style="padding:0.7rem;">
-                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center">
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Gap="0.25rem" Wrap="FlexWrap.Wrap">
                     <b>@d.MaKhoa</b>
-                    <RadzenBadge BadgeStyle="@(d.TyLeHoanThanh >= 100 ? BadgeStyle.Success : BadgeStyle.Warning)" Text="@($"{d.DaPhanGiaoVien}/{d.TongPhanCong} ({d.TyLeHoanThanh}%)")" />
+                    <RadzenBadge BadgeStyle="@badgeStyle" Text="@labelBadge" />
                 </RadzenStack>
                 <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color); margin:0.25rem 0;">@d.TenKhoa</RadzenText>
-                <RadzenProgressBar TValue="double" Value="@d.TyLeHoanThanh" ShowValue="false" Style="height:6px;" ProgressBarStyle="@(d.TyLeHoanThanh >= 100 ? ProgressBarStyle.Success : ProgressBarStyle.Warning)" />
+                @if (d.TrangThaiTienDo == "ChuaNhanPhanNam")
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-danger); margin:0;">Cần Phòng QLĐT kéo phân năm bổ sung.</RadzenText>
+                }
+                else if (d.TrangThaiTienDo == "KhongThamGia")
+                {
+                    <RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-text-secondary-color); margin:0;">Không có học phần thuộc phạm vi.</RadzenText>
+                }
+                else
+                {
+                    <RadzenProgressBar TValue="double" Value="@d.TyLeHoanThanh" ShowValue="false" Style="height:6px;" ProgressBarStyle="@(d.TrangThaiTienDo == "HoanThanh" ? ProgressBarStyle.Success : ProgressBarStyle.Warning)" />
+                }
             </RadzenCard>
         </RadzenColumn>
     }
 </RadzenRow>
+
+@if (!string.IsNullOrEmpty(_loiTaiBang))
+{
+    <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-3">
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem">
+            <span><b>Chưa tải được bảng phân công:</b> @_loiTaiBang (Các thẻ tiến độ phía trên vẫn được giữ nguyên).</span>
+            <RadzenButton Text="Thử lại" Icon="refresh" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="TaiDuLieuAsync" />
+        </RadzenStack>
+    </RadzenAlert>
+}
 
 <RadzenCard Variant="Variant.Outlined">
     <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem" class="rz-mb-3">
@@ -50,6 +88,14 @@
             @if (_role != UserRole.Khoa)
             {
                 <RadzenDropDown TValue="int" Data="@DeptFilterOptions" TextProperty="Label" ValueProperty="Id" @bind-Value="_selectedDeptId" Change="@(_ => TaiDuLieuAsync())" Style="width:230px;" />
+            }
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.3rem">
+                <RadzenLabel Text="Ngưỡng tải (tiết):" Component="numThreshold" Style="font-size:0.82rem;" />
+                <RadzenNumeric TValue="int" Min="50" Max="1000" Step="10" @bind-Value="_loadThreshold" Name="numThreshold" Style="width:85px;" />
+            </RadzenStack>
+            @if (_pendingTeacherChanges.Count > 0 && _canEdit)
+            {
+                <RadzenButton Text="@($"Lưu {_pendingTeacherChanges.Count} dòng đã sửa")" Icon="save" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Success" Click="LuuTatCaDaSuaAsync" />
             }
             <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.3rem">
                 <RadzenSwitch TValue="bool" @bind-Value="_onlyUnassigned" Name="swUnassigned" />
@@ -72,12 +118,18 @@
             <RadzenDataGridColumn TItem="TeachingAssignment" Title="Khoa" Width="95px" Filterable="false" Sortable="false">
                 <Template Context="pc"><RadzenBadge BadgeStyle="BadgeStyle.Light" Text="@(pc.Subject?.Department?.Code ?? "")" /></Template>
             </RadzenDataGridColumn>
-            <RadzenDataGridColumn TItem="TeachingAssignment" Title="Lớp" Width="130px" Filterable="false" Sortable="false">
+            <RadzenDataGridColumn TItem="TeachingAssignment" Title="Lớp" Width="150px" Filterable="false" Sortable="false">
                 <Template Context="pc">
+                    @{ var lockInfo = LayThongTinKhoa(pc); }
                     <b>@pc.ClassGroup?.Code</b>
-                    @if (IsAssignmentLocked(pc))
+                    @if (lockInfo.DaKhoa)
                     {
-                        <RadzenIcon Icon="lock" Style="font-size:0.9rem; color:var(--rz-warning); vertical-align:middle;" class="rz-ml-1" />
+                        <RadzenIcon Icon="lock" title="@lockInfo.LyDoKhoa" Style="font-size:0.9rem; color:var(--rz-warning); vertical-align:middle;" class="rz-ml-1" />
+                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-warning); font-size:0.7rem;">@(string.IsNullOrWhiteSpace(lockInfo.TenDotKhoa) ? "Khóa bước 2" : $"Khóa: {lockInfo.TenDotKhoa}")</RadzenText>
+                    }
+                    @if (_pendingTeacherChanges.ContainsKey(pc.Id))
+                    {
+                        <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Chưa lưu" class="rz-ml-1" />
                     }
                 </Template>
             </RadzenDataGridColumn>
@@ -98,7 +150,8 @@
                                     Data="@gvOptions"
                                     TextProperty="FullName"
                                     ValueProperty="Id"
-                                    @bind-Value="pc.TeacherId"
+                                    Value="@pc.TeacherId"
+                                    Change="@(val => OnChonGvAsync(pc, (int)val))"
                                     Disabled="@disabled"
                                     AllowFiltering="true"
                                     FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
@@ -106,11 +159,11 @@
                         <Template Context="gv">
                             @{
                                 var t = (Teacher)gv;
-                                var load = _teacherPeriodLoad.TryGetValue(t.Id, out var lv) ? lv : 0;
+                                var load = TinhTaiDuKien(t.Id);
                             }
                             <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Style="width:100%;">
                                 <span>@t.Code - @t.FullName</span>
-                                <RadzenBadge BadgeStyle="@(load > 250 ? BadgeStyle.Warning : BadgeStyle.Light)" Text="@($"{load}t")" />
+                                <RadzenBadge BadgeStyle="@(load > _loadThreshold ? BadgeStyle.Warning : BadgeStyle.Light)" Text="@($"{load}t (trong phạm vi)")" />
                             </RadzenStack>
                         </Template>
                     </RadzenDropDown>
@@ -120,9 +173,20 @@
                     }
                 </Template>
             </RadzenDataGridColumn>
-            <RadzenDataGridColumn TItem="TeachingAssignment" Property="IsTeacherAssigned" Title="Trạng thái" Width="130px" Filterable="false">
+            <RadzenDataGridColumn TItem="TeachingAssignment" Property="IsTeacherAssigned" Title="Trạng thái" Width="165px" Filterable="false">
                 <Template Context="pc">
-                    <RadzenBadge BadgeStyle="@(pc.IsTeacherAssigned ? BadgeStyle.Success : BadgeStyle.Danger)" Text="@(pc.IsTeacherAssigned ? "Đã phân GV" : "Chưa phân GV")" />
+                    @if (pc.IsTeacherAssigned)
+                    {
+                        <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Đã phân GV" />
+                    }
+                    else if (pc.TeacherId > 0)
+                    {
+                        <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="Gợi ý (chưa xác nhận)" />
+                    }
+                    else
+                    {
+                        <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="Chưa phân GV" />
+                    }
                 </Template>
             </RadzenDataGridColumn>
             <RadzenDataGridColumn TItem="TeachingAssignment" Title="Lưu" Width="90px" Visible="@_canEdit" Filterable="false" Sortable="false">
@@ -142,10 +206,13 @@
     private int? _myDeptId;
     private bool _canEdit;
     private int _termId;
+    private int? _planId;
     private int _selectedDeptId;
     private bool _onlyUnassigned;
+    private string _loiTaiBang = "";
 
     private List<AcademicTerm> _terms = new();
+    private List<TimetablePlan> _plans = new();
     private List<Department> _departments = new();
     private List<Teacher> _teachers = new();
     private List<TienDoPhanCongKhoaDto> _progressList = new();
@@ -164,9 +231,28 @@
         => _onlyUnassigned ? _assignments.Where(a => !a.IsTeacherAssigned) : _assignments;
 
     private bool _lockAllClasses;
+    private int _loadThreshold = 250;
+    private Dictionary<int, int> _pendingTeacherChanges = new();
+    private Dictionary<int, TrangThaiKhoaPhanCongDto> _lockByAssignmentId = new();
 
-    private bool IsAssignmentLocked(TeachingAssignment pc)
-        => pc.IsYearPlanLocked || _lockAllClasses || _lockedClassIds.Contains(pc.ClassGroupId);
+    private TrangThaiKhoaPhanCongDto LayThongTinKhoa(TeachingAssignment pc)
+    {
+        if (_lockByAssignmentId.TryGetValue(pc.Id, out var info)) return info;
+        bool fallback = pc.IsYearPlanLocked || _lockAllClasses || _lockedClassIds.Contains(pc.ClassGroupId);
+        return new(pc.Id, fallback, fallback ? "Phân công đã bị khóa." : "", "", "");
+    }
+
+    private bool IsAssignmentLocked(TeachingAssignment pc) => LayThongTinKhoa(pc).DaKhoa;
+
+    private void OnChonGvAsync(TeachingAssignment pc, int teacherId)
+    {
+        pc.TeacherId = teacherId;
+        _pendingTeacherChanges[pc.Id] = teacherId;
+    }
+
+    private int TinhTaiDuKien(int teacherId)
+        => _assignments.Where(a => a.TeacherId == teacherId && (a.IsTeacherAssigned || _pendingTeacherChanges.ContainsKey(a.Id)))
+            .Sum(a => a.TotalPeriods);
 
     protected override async Task OnInitializedAsync()
     {
@@ -190,11 +276,36 @@
         }
     }
 
+    private async Task KhiDoiNamHocAsync()
+    {
+        _planId = null;
+        _plans = await DichVuTienTrinh.LayDanhSachDotAsync(_termId);
+        await TaiDuLieuAsync();
+    }
+
     private async Task TaiDuLieuAsync()
     {
-        _progressList = await DichVuTienTrinh.LayTienDoPhanCongKhoaAsync(_termId);
+        _plans = await DichVuTienTrinh.LayDanhSachDotAsync(_termId);
+        var rProg = await DichVuTienTrinh.TryLayTienDoPhanCongKhoaAsync(_termId, _planId);
+        if (rProg.ThanhCong) _progressList = rProg.DuLieu ?? new();
+
         int? deptParam = _role == UserRole.Khoa ? _myDeptId : (_selectedDeptId > 0 ? _selectedDeptId : null);
-        _assignments = await DichVuTienTrinh.LayPhanCongTheoKhoaAsync(_termId, deptParam);
+        var rAssign = await DichVuTienTrinh.TryLayPhanCongTheoKhoaAsync(_termId, deptParam);
+        if (rAssign.ThanhCong)
+        {
+            _loiTaiBang = "";
+            _assignments = rAssign.DuLieu ?? new();
+            // K04: Giữ nguyên lựa chọn GV chưa lưu ở các dòng khác khi tải lại dữ liệu.
+            foreach (var a in _assignments)
+                if (_pendingTeacherChanges.TryGetValue(a.Id, out var pendingGvId))
+                    a.TeacherId = pendingGvId;
+        }
+        else
+        {
+            _loiTaiBang = string.IsNullOrWhiteSpace(rAssign.ThongBaoLoi) ? "Không kết nối được tới API phân công." : rAssign.ThongBaoLoi;
+        }
+        var lockRows = await DichVuTienTrinh.LayTrangThaiKhoaPhanCongAsync(_termId);
+        _lockByAssignmentId = lockRows.ToDictionary(x => x.AssignmentId);
         _teacherPeriodLoad = _assignments
             .Where(a => a.IsTeacherAssigned && a.TeacherId > 0)
             .GroupBy(a => a.TeacherId)
@@ -202,8 +313,7 @@
 
         _lockedClassIds.Clear();
         _lockAllClasses = false;
-        var plans = await DichVuTienTrinh.LayDanhSachDotAsync(_termId);
-        foreach (var p in plans.Where(x => x.IsTeacherAssignmentLocked))
+        foreach (var p in _plans.Where(x => x.IsTeacherAssignmentLocked))
         {
             try
             {
@@ -220,8 +330,27 @@
         var res = await DichVuTienTrinh.LuuPhanCongGiaoVienKhoaAsync(pc.Id, pc.TeacherId);
         _ok = res.ThanhCong;
         _msg = res.ThongBao;
+        if (res.ThanhCong) _pendingTeacherChanges.Remove(pc.Id);
         ThongBaoRadzen.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error,
             _ok ? "Đã lưu phân công" : "Lỗi phân công", _msg);
+        await TaiDuLieuAsync();
+    }
+
+    private async Task LuuTatCaDaSuaAsync()
+    {
+        var okList = new List<string>();
+        var errList = new List<string>();
+        foreach (var kv in _pendingTeacherChanges.ToList())
+        {
+            var row = _assignments.FirstOrDefault(a => a.Id == kv.Key);
+            var res = await DichVuTienTrinh.LuuPhanCongGiaoVienKhoaAsync(kv.Key, kv.Value);
+            var lbl = row is not null ? $"{row.ClassGroup?.Code}-{row.Subject?.ShortCode}" : $"#{kv.Key}";
+            if (res.ThanhCong) { okList.Add(lbl); _pendingTeacherChanges.Remove(kv.Key); }
+            else errList.Add($"{lbl}: {res.ThongBao}");
+        }
+        _ok = errList.Count == 0;
+        _msg = $"Đã lưu {okList.Count} dòng" + (errList.Count > 0 ? $", lỗi {errList.Count} dòng: {string.Join(" | ", errList)}" : ".");
+        ThongBaoRadzen.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Warning, "Lưu nhóm phân công", _msg);
         await TaiDuLieuAsync();
     }
 }

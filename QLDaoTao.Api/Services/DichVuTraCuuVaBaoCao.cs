@@ -676,7 +676,7 @@ public class DichVuTraCuuVaBaoCao
     {
         var duLieu = await LayDuLieuThoiKhoaBieuNamAsync(maNamHoc, maLopHoc, maGiaoVien, maPhongHoc, maMonHoc, chiLayLichBu, maPhienBanCuThe: maPhienBanCuThe, baoGomLichThi: baoGomLichThi, maKhoa: maKhoa,
             tuTuan: boLoc?.TuTuan, denTuan: boLoc?.DenTuan, toaNha: boLoc?.ToaNha, maHocVienUserId: boLoc?.HocVienId, ngay: boLoc?.Ngay);
-        duLieu.DanhSachBuoiHoc.RemoveAll(x => x.Status == SlotStatus.CancelledByEvent);
+        // gv12: Giữ lại ca CancelledByEvent để xuất STATUS:CANCELLED kèm UID ổn định xuyên phiên bản.
         var ngayBatDau = (duLieu.NamHoc?.StartDate ?? new DateTime(2026, 8, 3)).Date;
         var stamp = DateTime.UtcNow.ToString("yyyyMMddTHHmmssZ");
 
@@ -764,12 +764,20 @@ public class DichVuTraCuuVaBaoCao
             if (buoi.SecondProctor is not null) desc += $" | GT2: {buoi.SecondProctor.FullName}";
             if (!string.IsNullOrWhiteSpace(buoi.Notes)) desc += $" | {buoi.Notes}";
 
+            var origW = buoi.OriginalWeek ?? buoi.WeekNumber;
+            var origD = buoi.OriginalDay ?? buoi.DayOfWeek;
+            var origP = buoi.OriginalPeriod ?? buoi.StartPeriod;
+            var stableUid = $"qlbtl-t{maNamHoc}-c{buoi.ClassGroupId}-s{buoi.SubjectId}-{(buoi.IsExam ? "e" : "l")}-w{origW}d{origD}p{origP}@hvannd.edu.vn";
+            var isCancelled = buoi.Status == SlotStatus.CancelledByEvent;
+
             AppendIcsLine(sb, "BEGIN:VEVENT");
-            AppendIcsLine(sb, $"UID:qlbtl-slot-{buoi.Id}-v{buoi.TimetableVersionId}@hvannd.edu.vn");
+            AppendIcsLine(sb, $"UID:{stableUid}");
+            AppendIcsLine(sb, $"SEQUENCE:{Math.Max(0, buoi.Revision)}");
+            AppendIcsLine(sb, $"STATUS:{(isCancelled ? "CANCELLED" : "CONFIRMED")}");
             AppendIcsLine(sb, $"DTSTAMP:{stamp}");
             AppendIcsLine(sb, $"DTSTART;TZID=Asia/Ho_Chi_Minh:{dtStart:yyyyMMddTHHmmss}");
             AppendIcsLine(sb, $"DTEND;TZID=Asia/Ho_Chi_Minh:{dtEnd:yyyyMMddTHHmmss}");
-            AppendIcsLine(sb, $"SUMMARY:{EscapeIcs(summary)}");
+            AppendIcsLine(sb, $"SUMMARY:{EscapeIcs((isCancelled ? "[ĐÃ HOÃN] " : "") + summary)}");
             if (!string.IsNullOrWhiteSpace(location))
                 AppendIcsLine(sb, $"LOCATION:{EscapeIcs(location)}");
             AppendIcsLine(sb, $"DESCRIPTION:{EscapeIcs(desc)}");

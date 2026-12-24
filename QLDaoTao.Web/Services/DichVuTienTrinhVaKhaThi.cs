@@ -5,6 +5,9 @@ namespace BaiTapLon.Services;
 public class DichVuTienTrinhVaKhaThi(ApiClient api)
 {
     // ==================== ĐỢT XẾP TKB 7 BƯỚC ====================
+    public async Task<ApiReadResult<List<TimetablePlan>>> TryLayDanhSachDotAsync(int termId)
+        => await api.TryGetAsync<List<TimetablePlan>>($"api/workflow/plans?termId={termId}");
+
     public async Task<List<TimetablePlan>> LayDanhSachDotAsync(int termId)
         => await api.GetAsync<List<TimetablePlan>>($"api/workflow/plans?termId={termId}") ?? new();
 
@@ -13,6 +16,9 @@ public class DichVuTienTrinhVaKhaThi(ApiClient api)
 
     public Task<KetQuaXuLy> XoaDotAsync(int id)
         => api.DeleteKetQuaAsync($"api/workflow/plans/{id}");
+
+    public Task<ApiReadResult<KetQuaKiemTraDauVaoDot>> TryKiemTraDauVaoDotAsync(int planId)
+        => api.TryGetAsync<KetQuaKiemTraDauVaoDot>($"api/workflow/plans/{planId}/input-check");
 
     public async Task<KetQuaKiemTraDauVaoDot> KiemTraDauVaoDotAsync(int planId)
         => await api.GetAsync<KetQuaKiemTraDauVaoDot>($"api/workflow/plans/{planId}/input-check") ?? new();
@@ -37,8 +43,26 @@ public class DichVuTienTrinhVaKhaThi(ApiClient api)
         => api.PutKetQuaAsync("api/workflow/year-plan/config", items);
 
     // ==================== KHOA PHÂN CÔNG GIÁO VIÊN ====================
-    public async Task<List<TienDoPhanCongKhoaDto>> LayTienDoPhanCongKhoaAsync(int termId)
-        => await api.GetAsync<List<TienDoPhanCongKhoaDto>>($"api/workflow/department-progress?termId={termId}") ?? new();
+    public Task<ApiReadResult<List<TienDoPhanCongKhoaDto>>> TryLayTienDoPhanCongKhoaAsync(int termId, int? planId = null)
+        => api.TryGetAsync<List<TienDoPhanCongKhoaDto>>(
+            planId.HasValue
+                ? $"api/workflow/department-progress?termId={termId}&planId={planId.Value}"
+                : $"api/workflow/department-progress?termId={termId}");
+
+    public async Task<List<TienDoPhanCongKhoaDto>> LayTienDoPhanCongKhoaAsync(int termId, int? planId = null)
+        => await api.GetAsync<List<TienDoPhanCongKhoaDto>>(
+            planId.HasValue
+                ? $"api/workflow/department-progress?termId={termId}&planId={planId.Value}"
+                : $"api/workflow/department-progress?termId={termId}") ?? new();
+
+    public async Task<List<TrangThaiKhoaPhanCongDto>> LayTrangThaiKhoaPhanCongAsync(int termId)
+        => await api.GetAsync<List<TrangThaiKhoaPhanCongDto>>($"api/workflow/department-assignment-locks?termId={termId}") ?? new();
+
+    public Task<ApiReadResult<List<TeachingAssignment>>> TryLayPhanCongTheoKhoaAsync(int termId, int? departmentId = null)
+        => api.TryGetAsync<List<TeachingAssignment>>(
+            departmentId.HasValue
+                ? $"api/workflow/department-assignments?termId={termId}&departmentId={departmentId.Value}"
+                : $"api/workflow/department-assignments?termId={termId}");
 
     public async Task<List<TeachingAssignment>> LayPhanCongTheoKhoaAsync(int termId, int? departmentId = null)
         => await api.GetAsync<List<TeachingAssignment>>(
@@ -50,6 +74,12 @@ public class DichVuTienTrinhVaKhaThi(ApiClient api)
         => api.PostKetQuaAsync("api/workflow/department-assignments", new PhanCongGiaoVienKhoaDto(assignmentId, teacherId));
 
     // ==================== ĐÁNH GIÁ ĐỘ KHẢ THI ====================
+    public Task<ApiReadResult<BaoCaoDoKhaThi>> TryDanhGiaDoKhaThiAsync(int termId, int? planId = null)
+        => api.TryGetAsync<BaoCaoDoKhaThi>(
+            planId.HasValue
+                ? $"api/workflow/feasibility?termId={termId}&planId={planId.Value}"
+                : $"api/workflow/feasibility?termId={termId}");
+
     public async Task<BaoCaoDoKhaThi> DanhGiaDoKhaThiAsync(int termId, int? planId = null)
         => await api.GetAsync<BaoCaoDoKhaThi>(
                planId.HasValue
@@ -99,6 +129,9 @@ public class DichVuTienTrinhVaKhaThi(ApiClient api)
 
     public Task<KetQuaXuLy> XoaQuanHeLopAsync(int id)
         => api.DeleteKetQuaAsync($"api/curriculum-ext/class-relations/{id}");
+
+    public Task<ApiReadResult<List<ClassLeaveEvent>>> TryLayDanhSachNghiRiengLopAsync(int termId)
+        => api.TryGetAsync<List<ClassLeaveEvent>>($"api/curriculum-ext/class-leaves?termId={termId}");
 
     public async Task<List<ClassLeaveEvent>> LayDanhSachNghiRiengLopAsync(int termId)
         => await api.GetAsync<List<ClassLeaveEvent>>($"api/curriculum-ext/class-leaves?termId={termId}") ?? new();

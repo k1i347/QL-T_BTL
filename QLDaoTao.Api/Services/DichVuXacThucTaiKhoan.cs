@@ -92,6 +92,13 @@ public class DichVuXacThucTaiKhoan
         if (await csdl.Users.AnyAsync(nguoiDung => nguoiDung.Username.ToLower() == tenDangNhapChuan))
             return KetQuaXuLy.Loi($"Tên đăng nhập '{taiKhoanMoi.Username}' đã tồn tại.");
 
+        // QT03: Xóa liên kết cũ không phù hợp vai trò và kiểm tra liên kết bắt buộc khi kích hoạt.
+        taiKhoanMoi.TeacherId = taiKhoanMoi.Role == UserRole.GiaoVien ? taiKhoanMoi.TeacherId : null;
+        taiKhoanMoi.ClassGroupId = taiKhoanMoi.Role == UserRole.SinhVien ? taiKhoanMoi.ClassGroupId : null;
+        taiKhoanMoi.DepartmentId = taiKhoanMoi.Role == UserRole.Khoa ? taiKhoanMoi.DepartmentId : null;
+        var loiLienKet = KiemTraLienKetHoSo(taiKhoanMoi);
+        if (loiLienKet is not null) return KetQuaXuLy.Loi(loiLienKet);
+
         taiKhoanMoi.Username = taiKhoanMoi.Username.Trim();
         taiKhoanMoi.PasswordHash = BamMatKhauHelper.BamMatKhau(matKhauThuong);
         taiKhoanMoi.SecurityStamp = Guid.NewGuid().ToString("N");
@@ -99,6 +106,21 @@ public class DichVuXacThucTaiKhoan
         csdl.Users.Add(taiKhoanMoi);
         await csdl.SaveChangesAsync();
         return KetQuaXuLy.Ok("Đã tạo tài khoản mới.");
+    }
+
+    private static string? KiemTraLienKetHoSo(AppUser u)
+    {
+        if (!u.IsActive) return null; // Cho phép lưu nháp chưa kích hoạt
+        return u.Role switch
+        {
+            UserRole.Khoa when !u.DepartmentId.HasValue || u.DepartmentId.Value <= 0 =>
+                "Tài khoản vai trò Khoa phải được liên kết Khoa / Đơn vị trước khi kích hoạt.",
+            UserRole.GiaoVien when !u.TeacherId.HasValue || u.TeacherId.Value <= 0 =>
+                "Tài khoản vai trò Giảng viên phải được liên kết hồ sơ Giáo viên trước khi kích hoạt.",
+            UserRole.SinhVien when !u.ClassGroupId.HasValue || u.ClassGroupId.Value <= 0 =>
+                "Tài khoản vai trò Sinh viên phải được liên kết Lớp học trước khi kích hoạt.",
+            _ => null
+        };
     }
 
     public async Task<bool> KiemTraPhienHopLeAsync(int maNguoiDung, string? securityStamp)
@@ -147,6 +169,8 @@ public class DichVuXacThucTaiKhoan
         taiKhoanHienTai.TeacherId = thongTinCapNhat.Role == UserRole.GiaoVien ? thongTinCapNhat.TeacherId : null;
         taiKhoanHienTai.ClassGroupId = thongTinCapNhat.Role == UserRole.SinhVien ? thongTinCapNhat.ClassGroupId : null;
         taiKhoanHienTai.DepartmentId = thongTinCapNhat.Role == UserRole.Khoa ? thongTinCapNhat.DepartmentId : null;
+        var loiLienKet = KiemTraLienKetHoSo(taiKhoanHienTai);
+        if (loiLienKet is not null) return KetQuaXuLy.Loi(loiLienKet);
 
         if (!string.IsNullOrWhiteSpace(matKhauMoi))
             taiKhoanHienTai.PasswordHash = BamMatKhauHelper.BamMatKhau(matKhauMoi);

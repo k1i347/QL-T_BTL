@@ -447,17 +447,67 @@
                 @if (!string.IsNullOrEmpty(err)) { <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">@err</RadzenAlert> }
                 @if (preview is not null)
                 {
+                    static string Csv(string? s) => '"' + (s ?? "").Replace("\"", "\"\"") + '"';
+                    var errCsv = new System.Text.StringBuilder().AppendLine("Dong,Truong,ThongBao");
+                    foreach (var er in preview.DanhSachLoi)
+                        errCsv.AppendLine($"{er.Dong},{Csv(er.Truong)},{Csv(er.ThongBao)}");
+                    var errCsvUri = "data:text/csv;charset=utf-8," + Uri.EscapeDataString("\uFEFF" + errCsv.ToString());
+
                     <RadzenAlert AlertStyle="@(preview.HopLe ? AlertStyle.Success : AlertStyle.Warning)" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
-                        Tổng số: <b>@preview.TongDong</b> · Hợp lệ: <b>@preview.DongHopLe</b> · Lỗi: <b>@preview.DanhSachLoi.Count</b>
-                        @foreach (var e in preview.DanhSachLoi.Take(10)) { <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">• Dòng @e.Dong (@e.Truong): @e.ThongBao</RadzenText> }
+                        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap" Gap="0.4rem">
+                            <span>Tổng số: <b>@preview.TongDong</b> · Hợp lệ: <b>@preview.DongHopLe</b> · Lỗi: <b>@preview.DanhSachLoi.Count</b></span>
+                            @if (preview.DanhSachLoi.Count > 0)
+                            {
+                                <a href="@errCsvUri" download="@($"loi-nhap-{entity}.csv")" style="font-size:0.8rem; font-weight:600; text-decoration:none;">⤓ Tải toàn bộ @preview.DanhSachLoi.Count lỗi (.csv)</a>
+                            }
+                        </RadzenStack>
+                        @if (preview.DanhSachLoi.Count > 0)
+                        {
+                            <div style="max-height:180px; overflow-y:auto; margin-top:0.4rem;">
+                                @foreach (var e in preview.DanhSachLoi)
+                                {
+                                    <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0">• Dòng @e.Dong (@e.Truong): @e.ThongBao</RadzenText>
+                                }
+                            </div>
+                        }
                     </RadzenAlert>
+                    @if (preview.DuLieuXemTruoc.Count > 0)
+                    {
+                        var cols = preview.DuLieuXemTruoc[0].Keys.ToList();
+                        <div style="max-height:200px; overflow:auto; border:1px solid var(--rz-border-color); border-radius:6px;">
+                            <table style="width:100%; border-collapse:collapse; font-size:0.78rem;">
+                                <thead>
+                                    <tr style="background:var(--rz-base-200);">
+                                        <th style="padding:4px 6px; border-bottom:1px solid var(--rz-border-color);">#</th>
+                                        @foreach (var col in cols)
+                                        {
+                                            <th style="padding:4px 6px; border-bottom:1px solid var(--rz-border-color); text-align:left; white-space:nowrap;">@col</th>
+                                        }
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (int i = 0; i < preview.DuLieuXemTruoc.Count; i++)
+                                    {
+                                        var row = preview.DuLieuXemTruoc[i];
+                                        <tr>
+                                            <td style="padding:3px 6px; border-bottom:1px solid var(--rz-border-color);">@(i + 1)</td>
+                                            @foreach (var col in cols)
+                                            {
+                                                <td style="padding:3px 6px; border-bottom:1px solid var(--rz-border-color); white-space:nowrap;">@(row.TryGetValue(col, out var val) ? val : "")</td>
+                                            }
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
                 }
                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
                     <RadzenButton Text="Đóng" ButtonStyle="ButtonStyle.Light" Click="() => ds.Close(false)" />
                     <RadzenButton Text="Kiểm tra & Xem trước" ButtonStyle="ButtonStyle.Light" Disabled="@(string.IsNullOrEmpty(fileDataUri))" Click="() => PreviewAsync(ds)" />
                     <RadzenButton Text="Nhập dữ liệu" Icon="upload" ButtonStyle="ButtonStyle.Primary" Disabled="@(preview?.HopLe != true)" Click="() => ds.Close(true)" />
                 </RadzenStack>
-            </RadzenStack>, new DialogOptions { Width = "620px" });
+            </RadzenStack>, new DialogOptions { Width = "820px" });
 
         if (ok is true)
         {

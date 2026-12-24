@@ -37,6 +37,9 @@ public class DichVuDaoTaoVaRangBuoc(ApiClient api)
     public Task<KetQuaXuLy> XoaPhanCongAsync(int maPhanCong)
         => api.DeleteKetQuaAsync($"api/training/assignments/{maPhanCong}");
 
+    public Task<ApiReadResult<List<TeacherUnavailability>>> TryLayLichBanGiaoVienAsync(int maNamHoc)
+        => api.TryGetAsync<List<TeacherUnavailability>>($"api/training/teacher-unavailabilities?termId={maNamHoc}");
+
     public async Task<List<TeacherUnavailability>> LayLichBanGiaoVienAsync(int maNamHoc)
         => await api.GetAsync<List<TeacherUnavailability>>($"api/training/teacher-unavailabilities?termId={maNamHoc}") ?? new();
 
@@ -59,7 +62,8 @@ public class DichVuDaoTaoVaRangBuoc(ApiClient api)
     public record BuoiAnhHuongLichBanDto(
         int SlotId, int Revision, int ClassGroupId, string ClassCode, int SubjectId, string SubjectName,
         int WeekNumber, int DayOfWeek, int StartPeriod, int PeriodCount, int RoomId, string RoomCode,
-        List<GoiYThayTheLichBan> DanhSachGvThayThe, List<GoiYHocBuLichBan> DanhSachLichBuGoiY);
+        List<GoiYThayTheLichBan> DanhSachGvThayThe, List<GoiYHocBuLichBan> DanhSachLichBuGoiY,
+        string VaiTroPhuTrach = "Giảng viên", bool IsExam = false);
 
     public async Task<List<BuoiAnhHuongLichBanDto>> QuetBuoiAnhHuongLichBanAsync(int maLichBan)
         => await api.GetAsync<List<BuoiAnhHuongLichBanDto>>($"api/training/teacher-unavailabilities/{maLichBan}/affected-slots") ?? new();
@@ -81,6 +85,9 @@ public class DichVuDaoTaoVaRangBuoc(ApiClient api)
 
     public Task<KetQuaXuLy> XoaDotHocAsync(int id)
         => api.DeleteKetQuaAsync($"api/training/study-phases/{id}");
+
+    public Task<ApiReadResult<List<AnnualCalendarEvent>>> TryLaySuKienNamHocAsync(int maNamHoc)
+        => api.TryGetAsync<List<AnnualCalendarEvent>>($"api/training/holidays?termId={maNamHoc}");
 
     public async Task<List<AnnualCalendarEvent>> LaySuKienNamHocAsync(int maNamHoc)
         => await api.GetAsync<List<AnnualCalendarEvent>>($"api/training/holidays?termId={maNamHoc}") ?? new();

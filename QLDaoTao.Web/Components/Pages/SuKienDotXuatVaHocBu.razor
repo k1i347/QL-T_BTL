@@ -79,13 +79,24 @@
 
 @if (_vaiTro == UserRole.GiaoVien && _locTrangThai != "pending")
 {
+    var lichBuDay = _lichDayBu.Where(s => !s.IsExam).ToList();
+    var lichThiDoi = _lichDayBu.Where(s => s.IsExam).ToList();
     <RadzenCard Variant="Variant.Outlined" class="rz-mb-3">
-        <RadzenText TextStyle="TextStyle.H6" Text="@($"Lịch dạy bù đã công bố ({_lichDayBu.Count} buổi)")" />
-        <RadzenDataGrid TItem="ScheduleSlot" Data="@_lichDayBu" AllowPaging="true" PageSize="10"
+        <RadzenText TextStyle="TextStyle.H6" Text="@($"Lịch dạy bù đã công bố ({lichBuDay.Count} buổi) — cặp Ca gốc ↔ Ca bù")" class="rz-mb-2" Style="margin-top:0;" />
+        <RadzenDataGrid TItem="ScheduleSlot" Data="@lichBuDay" AllowPaging="true" PageSize="10"
                         Density="Density.Compact" EmptyText="Chưa có buổi dạy bù trong năm học này.">
             <Columns>
-                <RadzenDataGridColumn TItem="ScheduleSlot" Title="Ngày">
-                    <Template Context="s">@NgayDayBu(s).ToString("dd/MM/yyyy")</Template>
+                <RadzenDataGridColumn TItem="ScheduleSlot" Title="Ca gốc bị hoãn">
+                    <Template Context="s">
+                        @if (s.ReplacedSlotId.HasValue && _caGocTheoId.TryGetValue(s.ReplacedSlotId.Value, out var goc))
+                        {
+                            <span>@NgayDayBu(goc).ToString("dd/MM/yyyy") · @CauHinhKhungGio.LayNhanKhoangTiet(goc.StartPeriod, goc.PeriodCount) · @goc.Room?.Code</span>
+                        }
+                        else { <span style="color:var(--rz-text-secondary-color);">—</span> }
+                    </Template>
+                </RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="ScheduleSlot" Title="Ngày dạy bù">
+                    <Template Context="s"><b>@NgayDayBu(s).ToString("dd/MM/yyyy")</b> (T@(s.WeekNumber))</Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="ScheduleSlot" Title="Tiết">
                     <Template Context="s">@CauHinhKhungGio.LayNhanKhoangTiet(s.StartPeriod, s.PeriodCount)</Template>
@@ -96,6 +107,21 @@
             </Columns>
         </RadzenDataGrid>
     </RadzenCard>
+    @if (lichThiDoi.Count > 0)
+    {
+        <RadzenCard Variant="Variant.Outlined" class="rz-mb-3">
+            <RadzenText TextStyle="TextStyle.H6" Text="@($"Lịch thi dời ngày đã công bố ({lichThiDoi.Count} ca — tách riêng giờ dạy bù)")" class="rz-mb-2" Style="margin-top:0;" />
+            <RadzenDataGrid TItem="ScheduleSlot" Data="@lichThiDoi" AllowPaging="true" PageSize="10" Density="Density.Compact">
+                <Columns>
+                    <RadzenDataGridColumn TItem="ScheduleSlot" Title="Ngày thi mới"><Template Context="s"><b>@NgayDayBu(s).ToString("dd/MM/yyyy")</b> (T@(s.WeekNumber))</Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="ScheduleSlot" Title="Tiết"><Template Context="s">@CauHinhKhungGio.LayNhanKhoangTiet(s.StartPeriod, s.PeriodCount)</Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="ScheduleSlot" Title="Lớp" Property="ClassGroup.Code" />
+                    <RadzenDataGridColumn TItem="ScheduleSlot" Title="Môn thi" Property="Subject.Name" />
+                    <RadzenDataGridColumn TItem="ScheduleSlot" Title="Phòng" Property="Room.Code" />
+                </Columns>
+            </RadzenDataGrid>
+        </RadzenCard>
+    }
 }
 
 @if (_suKienList.Count > 0)
@@ -184,6 +210,7 @@
     private List<ClassGroup> _classes = new();
     private List<EmergencyEvent> _suKienList = new();
     private List<ScheduleSlot> _lichDayBu = new();
+    private Dictionary<int, ScheduleSlot> _caGocTheoId = new();
     private DateTime NgayDayBu(ScheduleSlot slot) => slot.SpecificDate ??
         HienThiNhanTiengViet.TinhNgayTuTuanVaThu(_danhSachNamHoc.First(t => t.Id == _maNamHocDangChon).StartDate, slot.WeekNumber, slot.DayOfWeek);
     private List<DichVuSuKienDotXuatVaHocBu.YeuCauDieuChinhDto> _danhSachYeuCau = new();
@@ -228,9 +255,12 @@
         _danhSachYeuCau = requests;
         if (_vaiTro == UserRole.GiaoVien)
         {
-            var calendar = await TraCuu.LayDuLieuThoiKhoaBieuNamAsync(termId, chiLayLichBu: true, baoGomLichThi: false);
+            var calendar = await TraCuu.LayDuLieuThoiKhoaBieuNamAsync(termId, chiLayLichBu: true, baoGomLichThi: true);
             if (termId == _maNamHocDangChon)
+            {
+                _caGocTheoId = calendar.DanhSachBuoiHoc.Where(s => s.Status == SlotStatus.CancelledByEvent).ToDictionary(s => s.Id);
                 _lichDayBu = calendar.DanhSachBuoiHoc.Where(s => s.IsMakeup && s.Status != SlotStatus.CancelledByEvent).ToList();
+            }
         }
         else
         {

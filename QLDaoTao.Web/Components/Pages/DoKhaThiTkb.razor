@@ -18,10 +18,26 @@
 
 <ThanhQuyTrinhLich BuocHienTai="4" />
 
+@if (!string.IsNullOrEmpty(_loiTai))
+{
+    <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-3">
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem">
+            <span>
+                <b>Chưa xác định độ khả thi:</b> @_loiTai
+                @if (_lanTaiCuoi.HasValue)
+                {
+                    <span style="margin-left:0.5rem; font-size:0.85em;">(Dữ liệu cũ cập nhật lúc @_lanTaiCuoi.Value.ToString("HH:mm:ss"))</span>
+                }
+            </span>
+            <RadzenButton Text="Thử lại" Icon="refresh" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="DanhGiaAsync" />
+        </RadzenStack>
+    </RadzenAlert>
+}
+
 @if (_report is not null)
 {
     <RadzenStack Gap="1rem" Style="padding-bottom:48px;">
-        <RadzenAlert AlertStyle="@(_report.KetLuanChung == "KhaThi" ? AlertStyle.Success : (_report.KetLuanChung == "CanhBao" ? AlertStyle.Warning : AlertStyle.Danger))" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
+        <RadzenAlert AlertStyle="@(_report.KetLuanChung == "KhaThi" && _report.DuDuLieuKiemTra ? AlertStyle.Success : (_report.KetLuanChung == "CanhBao" ? AlertStyle.Warning : AlertStyle.Danger))" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
             <b>Kết luận: @_report.NhanKetLuan</b>
             @if (_report.DiemNghen.Count > 0)
             {
@@ -147,6 +163,8 @@
     private List<AcademicTerm> _terms = new();
     private List<TimetablePlan> _plans = new();
     private BaoCaoDoKhaThi? _report;
+    private string _loiTai = "";
+    private DateTime? _lanTaiCuoi;
 
     protected override async Task OnInitializedAsync()
     {
@@ -168,8 +186,23 @@
     }
 
     private async Task DanhGiaAsync()
-        => _report = await DichVuTienTrinh.DanhGiaDoKhaThiAsync(_termId, _planId);
+    {
+        var res = await DichVuTienTrinh.TryDanhGiaDoKhaThiAsync(_termId, _planId);
+        if (res.ThanhCong && res.DuLieu is not null)
+        {
+            _report = res.DuLieu;
+            _loiTai = "";
+            _lanTaiCuoi = DateTime.Now;
+        }
+        else
+        {
+            _report = null;
+            _loiTai = string.IsNullOrWhiteSpace(res.ThongBaoLoi)
+                ? "Chưa tải được báo cáo độ khả thi từ máy chủ API."
+                : res.ThongBaoLoi;
+        }
+    }
 
     private static BadgeStyle BadgeStyleFor(string tt) => tt switch { "KhaThi" => BadgeStyle.Success, "CanhBao" => BadgeStyle.Warning, _ => BadgeStyle.Danger };
-    private static string TagLabel(string tt) => tt switch { "KhaThi" => "Khả thi", "CanhBao" => "Cảnh báo", _ => "Không khả thi" };
+    private static string TagLabel(string tt) => tt switch { "KhaThi" => "Khả thi", "CanhBao" => "Cảnh báo", "ThieuDuLieu" => "Thiếu dữ liệu", _ => "Không khả thi" };
 }

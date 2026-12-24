@@ -1,4 +1,4 @@
-@inject AuthenticationStateProvider AuthStateProvider
+﻿@inject AuthenticationStateProvider AuthStateProvider
 @inject DichVuQuanLyDanhMuc DichVuDanhMuc
 @inject DichVuDoiLichVaMuonPhong DichVuOps
 
@@ -30,7 +30,7 @@
             <RadzenPanelMenuItem Text="Lịch hội trường / Tòa nhà" Icon="apartment" Path="/rooms" />
             <RadzenPanelMenuItem Text="Lịch thi kết thúc" Icon="quiz" Path="/exams" />
         </RadzenPanelMenuItem>
-        <RadzenPanelMenuItem Text="I. Dữ liệu nền & CTK" Icon="folder_open" Expanded="true">
+        <RadzenPanelMenuItem Text="I. Dữ liệu nền & CTK" Icon="folder_open" Expanded="false">
             <RadzenPanelMenuItem Text="Danh mục & Quan hệ lớp" Icon="category" Path="/catalog" />
             <RadzenPanelMenuItem Text="CTK, Chốt CTK & Nghỉ riêng" Icon="menu_book" Path="/training" />
             <RadzenPanelMenuItem Text="Bài học chi tiết (Mức 2)" Icon="article" Path="/lessons" />
@@ -50,12 +50,14 @@
             <RadzenPanelMenuItem Text="@(_pendingTotal > 0 ? $"Duyệt đổi lịch & phòng ({_pendingTotal})" : "Duyệt đổi lịch & mượn phòng")" Icon="swap_horiz" Path="/requests" />
             <RadzenPanelMenuItem Text="Trung tâm phê duyệt" Icon="verified_user" Path="/approvals" />
         </RadzenPanelMenuItem>
-        <RadzenPanelMenuItem Text="IV. Thống kê & Hệ thống" Icon="settings" Expanded="false">
+        <RadzenPanelMenuItem Text="IV. Thống kê & Báo cáo" Icon="analytics" Expanded="false">
             <RadzenPanelMenuItem Text="Thống kê Tần suất & Mật độ" Icon="bar_chart" Path="/analytics" />
             <RadzenPanelMenuItem Text="Thống kê sự kiện đột xuất" Icon="warning" Path="/event-report" />
-            <RadzenPanelMenuItem Text="Người dùng & Phân quyền" Icon="manage_accounts" Path="/users" />
             <RadzenPanelMenuItem Text="Trò chuyện với AI" Icon="smart_toy" Path="/ai-history" />
-            <RadzenPanelMenuItem Text="Hồ sơ & Thông báo" Icon="person" Path="/profile" />
+        </RadzenPanelMenuItem>
+        <RadzenPanelMenuItem Text="V. Quản trị hệ thống" Icon="admin_panel_settings" Expanded="false">
+            <RadzenPanelMenuItem Text="Người dùng & Phân quyền" Icon="manage_accounts" Path="/users" />
+            <RadzenPanelMenuItem Text="Sao lưu & Phục hồi CSDL" Icon="backup" Path="/system-backup" />
         </RadzenPanelMenuItem>
     }
     else if (_role == UserRole.LanhDao)
@@ -71,12 +73,11 @@
             <RadzenPanelMenuItem Text="@(_pendingTotal > 0 ? $"Duyệt đổi lịch & phòng ({_pendingTotal})" : "Duyệt đổi lịch & mượn phòng")" Icon="swap_horiz" Path="/requests" />
             <RadzenPanelMenuItem Text="Báo cáo & Ký số PDF" Icon="picture_as_pdf" Path="/reports" />
         </RadzenPanelMenuItem>
-        <RadzenPanelMenuItem Text="Giám sát & Cá nhân" Icon="monitoring" Expanded="true">
+        <RadzenPanelMenuItem Text="Giám sát" Icon="monitoring" Expanded="true">
             <RadzenPanelMenuItem Text="Tiến trình đợt TKB" Icon="account_tree" Path="/workflow" />
             <RadzenPanelMenuItem Text="Đánh giá Độ khả thi" Icon="analytics" Path="/feasibility" />
             <RadzenPanelMenuItem Text="Thống kê Tần suất & Mật độ" Icon="bar_chart" Path="/analytics" />
             <RadzenPanelMenuItem Text="Thống kê sự kiện đột xuất" Icon="warning" Path="/event-report" />
-            <RadzenPanelMenuItem Text="Hồ sơ & Thông báo" Icon="person" Path="/profile" />
         </RadzenPanelMenuItem>
     }
     else if (_role == UserRole.Khoa)
@@ -92,11 +93,10 @@
             <RadzenPanelMenuItem Text="Quản lý Bài học (Mức 2)" Icon="article" Path="/lessons" />
             <RadzenPanelMenuItem Text="@(_pendingTotal > 0 ? $"Đổi lịch & Duyệt C1 ({_pendingTotal})" : "Đổi lịch, Mượn phòng & Duyệt C1")" Icon="swap_horiz" Path="/requests" />
         </RadzenPanelMenuItem>
-        <RadzenPanelMenuItem Text="Theo dõi & Cá nhân" Icon="monitoring" Expanded="true">
+        <RadzenPanelMenuItem Text="Theo dõi" Icon="monitoring" Expanded="true">
             <RadzenPanelMenuItem Text="Tiến trình đợt TKB" Icon="account_tree" Path="/workflow" />
             <RadzenPanelMenuItem Text="Đánh giá Độ khả thi" Icon="analytics" Path="/feasibility" />
             <RadzenPanelMenuItem Text="Thống kê Tần suất Khoa" Icon="bar_chart" Path="/analytics" />
-            <RadzenPanelMenuItem Text="Hồ sơ & Thông báo" Icon="person" Path="/profile" />
         </RadzenPanelMenuItem>
     }
     else if (_role == UserRole.GiaoVien)
@@ -112,9 +112,6 @@
             <RadzenPanelMenuItem Text="Đăng ký Lịch bận cá nhân" Icon="event_busy" Path="/training" />
             <RadzenPanelMenuItem Text="Theo dõi lịch học bù" Icon="event_repeat" Path="/emergency" />
         </RadzenPanelMenuItem>
-        <RadzenPanelMenuItem Text="Cá nhân" Icon="person" Expanded="true">
-            <RadzenPanelMenuItem Text="Hồ sơ & Thông báo" Icon="notifications" Path="/profile" />
-        </RadzenPanelMenuItem>
     }
     else
     {
@@ -124,9 +121,8 @@
             <RadzenPanelMenuItem Text="Lịch thi kết thúc" Icon="quiz" Path="/exams" />
             <RadzenPanelMenuItem Text="Lịch hội trường / Tòa nhà" Icon="apartment" Path="/rooms" />
         </RadzenPanelMenuItem>
-        <RadzenPanelMenuItem Text="Đề xuất & Cá nhân" Icon="person" Expanded="true">
+        <RadzenPanelMenuItem Text="Đề xuất" Icon="person" Expanded="true">
             <RadzenPanelMenuItem Text="Xin đổi lịch & Mượn phòng" Icon="swap_horiz" Path="/requests" />
-            <RadzenPanelMenuItem Text="Hồ sơ & Thông báo" Icon="notifications" Path="/profile" />
         </RadzenPanelMenuItem>
     }
 </RadzenPanelMenu>

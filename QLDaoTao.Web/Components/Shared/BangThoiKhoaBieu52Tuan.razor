@@ -175,12 +175,13 @@ else
                             <RadzenTableCell Style="white-space:nowrap;">@HienThiNhanTiengViet.DinhDangKhoangNgayTuan(ngayBatDauNamHoc, tuanHienTai, DuLieu.NamHoc.EndDate)</RadzenTableCell>
                             @if (nghiCaTuan is not null)
                             {
-                                <RadzenTableCell colspan="@colSpanNghi" class="@("annual-cell-holiday" + (Targets != null || Match != null ? " dim" : ""))">@nghiCaTuan.Title</RadzenTableCell>
+                                <RadzenTableCell colspan="@colSpanNghi" class="@("annual-cell-holiday" + (Targets != null || Match != null ? " dim" : ""))" title="@nghiCaTuan.Title">@nghiCaTuan.Title</RadzenTableCell>
                             }
                             else
                             {
-                                @foreach (var (thu, ca) in danhSachOCa)
+                                @for (int viTri = 0; viTri < danhSachOCa.Length; viTri++)
                                 {
+                                    var (thu, ca) = danhSachOCa[viTri];
                                     var nghiNgay = HienThiNhanTiengViet.TimSuKienNghiTheoNgay(DuLieu.DanhSachSuKienNam, ngayBatDauNamHoc, tuanHienTai, thu);
                                     if (HienThiNhanTiengViet.TinhNgayTuTuanVaThu(ngayBatDauNamHoc, tuanHienTai, thu) > DuLieu.NamHoc.EndDate.Date)
                                     {
@@ -188,7 +189,14 @@ else
                                     }
                                     else if (nghiNgay is not null)
                                     {
-                                        <RadzenTableCell class="@("annual-cell-holiday" + (Targets != null || Match != null ? " dim" : ""))" Style="font-size:10px;">@nghiNgay.Title</RadzenTableCell>
+                                        @* Gộp các ô liên tiếp cùng một sự kiện nghỉ để tên hiển thị đầy đủ thay vì bị cắt "Nghỉ..." *@
+                                        int soO = 1;
+                                        while (viTri + soO < danhSachOCa.Length
+                                               && HienThiNhanTiengViet.TimSuKienNghiTheoNgay(DuLieu.DanhSachSuKienNam, ngayBatDauNamHoc, tuanHienTai, danhSachOCa[viTri + soO].Thu)?.Id == nghiNgay.Id
+                                               && HienThiNhanTiengViet.TinhNgayTuTuanVaThu(ngayBatDauNamHoc, tuanHienTai, danhSachOCa[viTri + soO].Thu) <= DuLieu.NamHoc.EndDate.Date)
+                                            soO++;
+                                        viTri += soO - 1;
+                                        <RadzenTableCell colspan="@soO" class="@("annual-cell-holiday" + (Targets != null || Match != null ? " dim" : ""))" title="@nghiNgay.Title">@nghiNgay.Title</RadzenTableCell>
                                     }
                                     else
                                     {

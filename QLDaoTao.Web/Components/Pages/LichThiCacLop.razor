@@ -1,4 +1,4 @@
-@page "/exams"
+﻿@page "/exams"
 @attribute [Authorize]
 @inject DichVuQuanLyDanhMuc DichVuDanhMuc
 @inject DichVuXepLichTuDong DichVuXepLich
@@ -68,7 +68,7 @@
         <RadzenText TextStyle="TextStyle.H6" Text="@($"Danh sách ca thi ({LichThiDaLoc.Count()})")" Style="margin:0;" />
         <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="2 giám thị / ca thi" />
     </RadzenStack>
-    <RadzenDataGrid TItem="ScheduleSlot"
+    <RadzenDataGrid class="grid-day-du" TItem="ScheduleSlot"
                     Data="@(LichThiDaLoc.ToList())"
                     AllowPaging="true"
                     PageSize="15"

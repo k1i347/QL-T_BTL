@@ -16,12 +16,25 @@ public class TrangThaiTacVuXepLichDto
 {
     public string JobId { get; set; } = "";
     public int TermId { get; set; }
+    public int? PlanId { get; set; }
+    public string? PlanName { get; set; }
+    public string StartedByName { get; set; } = "";
     public string TrangThai { get; set; } = "";
     public int PhanTram { get; set; }
     public string GiaiDoan { get; set; } = "";
     public string ChiTiet { get; set; } = "";
     public KetQuaXepLichTuDong? KetQua { get; set; }
 }
+
+public record KetQuaKhoiChayXepLichNen(
+    bool Started,
+    string Message,
+    string? JobId,
+    int? ActivePlanId = null,
+    string? ActivePlanName = null,
+    string? StartedByName = null,
+    DateTime? StartedAtUtc = null,
+    bool SamePlan = true);
 
 public class KetQuaXepLichTuDong
 {
@@ -110,7 +123,7 @@ public class DichVuXepLichTuDong(ApiClient api)
         return res ?? new KetQuaXepLichTuDong { ThanhCong = false, DanhSachLyDoThatBai = { "Không nhận được phản hồi từ API xếp lịch." } };
     }
 
-    public async Task<(bool Started, string Message, string? JobId)> BatDauXepLichNenAsync(
+    public async Task<KetQuaKhoiChayXepLichNen> BatDauXepLichNenChiTietAsync(
         int maNamHoc,
         string? tenPhienBanTuyChon = null,
         bool kemThi = true,
@@ -129,11 +142,29 @@ public class DichVuXepLichTuDong(ApiClient api)
             AllowOutOfPhase = allowOutOfPhase,
             PlanId = planId
         });
-        if (root is null) return (false, err, null);
+        if (root is null) return new(false, err, null);
         bool started = root.Value.TryGetProperty("started", out var s) && s.GetBoolean();
         string msg = root.Value.TryGetProperty("message", out var m) ? (m.GetString() ?? err) : err;
         string? jid = root.Value.TryGetProperty("jobId", out var j) ? j.GetString() : null;
-        return (started || ok, msg, jid);
+        int? activePlanId = root.Value.TryGetProperty("activePlanId", out var ap) && ap.ValueKind == System.Text.Json.JsonValueKind.Number ? ap.GetInt32() : null;
+        string? activePlanName = root.Value.TryGetProperty("activePlanName", out var apn) && apn.ValueKind == System.Text.Json.JsonValueKind.String ? apn.GetString() : null;
+        string? startedBy = root.Value.TryGetProperty("startedByName", out var sb) && sb.ValueKind == System.Text.Json.JsonValueKind.String ? sb.GetString() : null;
+        DateTime? startedAt = root.Value.TryGetProperty("startedAtUtc", out var sa) && sa.ValueKind == System.Text.Json.JsonValueKind.String && sa.TryGetDateTime(out var dt) ? dt : null;
+        bool samePlan = !root.Value.TryGetProperty("samePlan", out var sp) || sp.GetBoolean();
+        return new(started || ok, msg, jid, activePlanId, activePlanName, startedBy, startedAt, samePlan);
+    }
+
+    public async Task<(bool Started, string Message, string? JobId)> BatDauXepLichNenAsync(
+        int maNamHoc,
+        string? tenPhienBanTuyChon = null,
+        bool kemThi = true,
+        int? preserveFromVersionId = null,
+        int? fromWeek = null,
+        bool allowOutOfPhase = false,
+        int? planId = null)
+    {
+        var r = await BatDauXepLichNenChiTietAsync(maNamHoc, tenPhienBanTuyChon, kemThi, preserveFromVersionId, fromWeek, allowOutOfPhase, planId);
+        return (r.Started, r.Message, r.JobId);
     }
 
     public Task<TrangThaiTacVuXepLichDto?> LayTrangThaiTacVuNenAsync(string jobId)

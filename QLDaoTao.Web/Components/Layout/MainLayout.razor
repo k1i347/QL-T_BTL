@@ -23,9 +23,6 @@
                         </RadzenBreadCrumb>
                     </RadzenStack>
                     <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.6rem" Wrap="FlexWrap.NoWrap">
-                        <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0 rz-display-none rz-display-lg-inline mono" Style="color:var(--rz-text-tertiary-color);">
-                            @DateTime.Now.ToString("dd/MM/yyyy")
-                        </RadzenText>
                         <RadzenAppearanceToggle LightTheme="software" DarkTheme="software-dark" Variant="Variant.Text" />
                         <RadzenButton Icon="notifications" Variant="Variant.Text" Size="ButtonSize.Small"
                                       ButtonStyle="@(_soThongBaoChuaDoc > 0 ? ButtonStyle.Warning : ButtonStyle.Secondary)"
@@ -34,15 +31,14 @@
                                       Click='() => DieuHuong.NavigateTo("/profile")' />
                         <RadzenLink Path="/profile" Style="text-decoration:none; color:inherit;">
                             <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.45rem">
-                                <RadzenBadge BadgeStyle="BadgeStyle.Info" Shade="Shade.Lighter" IsPill="true" Text="@LayNhanVaiTro(context.User)" class="rz-display-none rz-display-md-inline-flex" />
-                                <RadzenBadge BadgeStyle="BadgeStyle.Primary" IsPill="true" Text="@LayChuCaiDauTen(ThongTinNguoiDungHelper.LayHoTen(context.User))" title="@ThongTinNguoiDungHelper.LayHoTen(context.User)" />
+                                <RadzenBadge BadgeStyle="BadgeStyle.Primary" IsPill="true" Text="@LayChuCaiDauTen(ThongTinNguoiDungHelper.LayHoTen(context.User))" title="@($"{ThongTinNguoiDungHelper.LayHoTen(context.User)} · {LayNhanVaiTro(context.User)}")" />
                                 <RadzenText TextStyle="TextStyle.Body2" class="rz-m-0 rz-display-none rz-display-xl-inline" Style="font-weight:600;">
                                     @ThongTinNguoiDungHelper.LayHoTen(context.User)
                                 </RadzenText>
                             </RadzenStack>
                         </RadzenLink>
                         <form method="post" action="/auth/logout" style="margin:0;">
-                            <RadzenButton ButtonType="ButtonType.Submit" Text="Đăng xuất" Icon="logout" ButtonStyle="ButtonStyle.Danger" Variant="Variant.Outlined" Size="ButtonSize.Small" />
+                            <RadzenButton ButtonType="ButtonType.Submit" Icon="logout" ButtonStyle="ButtonStyle.Base" Variant="Variant.Text" Size="ButtonSize.Small" title="Đăng xuất" aria-label="Đăng xuất" />
                         </form>
                     </RadzenStack>
                 </RadzenStack>
@@ -56,11 +52,6 @@
                 @Body
             </RadzenBody>
 
-            <RadzenFooter Style="padding:0.6rem 1rem; font-size:11px; text-align:center; color:var(--rz-text-tertiary-color); background:var(--rz-base-background-color); border-top:1px solid var(--rz-base-300);">
-                <RadzenText TextStyle="TextStyle.Caption" class="rz-m-0" Style="color:var(--rz-text-tertiary-color);">
-                    HỌC VIỆN AN NINH NHÂN DÂN · HỆ THỐNG QUẢN LÝ ĐÀO TẠO & XẾP LỊCH 52 TUẦN (.NET 8 / RADZEN BLAZOR)
-                </RadzenText>
-            </RadzenFooter>
         </RadzenLayout>
         @if (context.User.IsInRole("Admin"))
         {
@@ -112,6 +103,7 @@
         "analytics" => "Thống kê Tần suất & Mật độ",
         "reports" => "Báo cáo tổng kết & Xuất PDF",
         "users" => "Người dùng & Phân quyền",
+        "system-backup" => "Sao lưu & Phục hồi CSDL",
         "ai-history" => "Trò chuyện với AI",
         "profile" => "Hồ sơ & Thông báo",
         _ => "Hệ thống đào tạo"

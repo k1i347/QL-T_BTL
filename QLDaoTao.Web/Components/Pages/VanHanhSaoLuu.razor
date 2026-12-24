@@ -1,0 +1,83 @@
+@page "/system-backup"
+@attribute [Authorize(Roles = "Admin")]
+@inject DichVuQuyTrinhThoiKhoaBieu DichVuQuyTrinh
+@inject DialogService Dialogs
+@inject NotificationService Notify
+@inject IWebHostEnvironment WebEnv
+
+<PageTitle>Vận hành Sao lưu & Phục hồi CSDL</PageTitle>
+
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
+    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Khu vực Vận hành: Sao lưu & Phục hồi SQL Server" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
+    <RadzenButton Text="Tạo bản sao lưu (.bak) ngay" Icon="backup" ButtonStyle="ButtonStyle.Primary" Click="TaoBanSaoLuuMoi" />
+</RadzenStack>
+
+<RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-3">
+    <b>Phạm vi tác động toàn bộ cơ sở dữ liệu:</b> Môi trường <b>@WebEnv.EnvironmentName</b> · Người thao tác hiện tại: <b>@_operatorName</b>.
+    Thao tác phục hồi ghi đè <b>toàn bộ CSDL</b> (không giới hạn riêng một đợt hay một phiên bản lịch). Hệ thống luôn tạo bản dự phòng trước khi ghi đè và kiểm tra tính hợp lệ của tệp.
+</RadzenAlert>
+
+@if (!string.IsNullOrEmpty(_thongBaoTrangThai))
+{
+    <RadzenAlert AlertStyle="@(_thaoTacThanhCong ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => _thongBaoTrangThai = string.Empty" Shade="Shade.Lighter" class="rz-mb-3">@_thongBaoTrangThai</RadzenAlert>
+}
+
+<RadzenCard Variant="Variant.Outlined" class="rz-mb-3">
+    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" class="rz-mb-2">
+        <RadzenText TextStyle="TextStyle.H6" Text="Danh sách bản sao lưu (.bak)" Style="margin:0;" />
+        <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{_danhSachBanSaoLuu.Count} bản")" />
+    </RadzenStack>
+    <RadzenDataGrid TItem="BackupRow" Data="@BackupRows" Density="Density.Compact" EmptyText="Chưa có tệp sao lưu nào.">
+        <Columns>
+            <RadzenDataGridColumn TItem="BackupRow" Property="TenTep" Title="Tên tệp sao lưu (.bak)"><Template Context="b"><b>@b.TenTep</b></Template></RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="BackupRow" Title="Kích thước" Width="130px"><Template Context="b">@((b.KichThuocByte / 1024.0).ToString("N1")) KB</Template></RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="BackupRow" Title="Thời gian tạo" Width="175px"><Template Context="b">@b.ThoiGianTao.ToString("dd/MM/yyyy HH:mm:ss")</Template></RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="BackupRow" Title="Thao tác" Width="165px">
+                <Template Context="b">
+                    <RadzenButton Text="Phục hồi toàn CSDL" Icon="restore" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="() => PhucHoiBanSaoLuu(b.TenTep)" />
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+</RadzenCard>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthTask { get; set; }
+    private record BackupRow(string TenTep, long KichThuocByte, DateTime ThoiGianTao);
+
+    private string _operatorName = "Quản trị viên";
+    private string _thongBaoTrangThai = "";
+    private bool _thaoTacThanhCong;
+    private List<(string TenTep, long KichThuocByte, DateTime ThoiGianTao)> _danhSachBanSaoLuu = new();
+    private List<BackupRow> BackupRows => _danhSachBanSaoLuu.Select(x => new BackupRow(x.TenTep, x.KichThuocByte, x.ThoiGianTao)).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (_, _, fullName, _, _) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(AuthTask);
+        if (!string.IsNullOrWhiteSpace(fullName)) _operatorName = fullName;
+        _danhSachBanSaoLuu = await DichVuQuyTrinh.LayDanhSachBanSaoLuuAsync();
+    }
+
+    private async Task TaoBanSaoLuuMoi()
+    {
+        var ketQua = await DichVuQuyTrinh.TaoBanSaoLuuSqlServerAsync();
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        Notify.Notify(ketQua.ThanhCong ? NotificationSeverity.Success : NotificationSeverity.Error, "Sao lưu SQL", ketQua.ThongBao);
+        _danhSachBanSaoLuu = await DichVuQuyTrinh.LayDanhSachBanSaoLuuAsync();
+    }
+
+    private async Task PhucHoiBanSaoLuu(string tenTep)
+    {
+        var ok = await Dialogs.Confirm(
+            $"CẢNH BÁO NGHIÊM TRỌNG: Phục hồi CSDL từ tệp '{tenTep}' sẽ ghi đè TOÀN BỘ dữ liệu môi trường '{WebEnv.EnvironmentName}'. Hệ thống sẽ tự tạo bản dự phòng trước khi ghi đè. Tiếp tục?",
+            "Xác nhận phục hồi toàn CSDL",
+            new ConfirmOptions { OkButtonText = "Phục hồi ngay", CancelButtonText = "Hủy" });
+        if (ok != true) return;
+        var ketQua = await DichVuQuyTrinh.PhucHoiTuBanSaoLuuAsync(tenTep);
+        _thaoTacThanhCong = ketQua.ThanhCong;
+        _thongBaoTrangThai = ketQua.ThongBao;
+        Notify.Notify(ketQua.ThanhCong ? NotificationSeverity.Success : NotificationSeverity.Error, "Phục hồi SQL", ketQua.ThongBao);
+        _danhSachBanSaoLuu = await DichVuQuyTrinh.LayDanhSachBanSaoLuuAsync();
+    }
+}

@@ -3,12 +3,13 @@
 @inject DichVuQuanLyDanhMuc Catalog
 @inject DichVuTraCuuVaBaoCao Reports
 @inject DichVuXepLichTuDong Scheduler
+@inject DichVuDoiLichVaMuonPhong DichVuOps
 @inject NavigationManager Nav
 
-<PageTitle>Lịch hội trường</PageTitle>
+<PageTitle>@(_isPersonalRoomView ? "Phòng theo lịch của tôi" : "Lịch hội trường")</PageTitle>
 
 <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
-    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Lịch hội trường" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
+    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="@(_isPersonalRoomView ? "Phòng theo lịch của tôi" : "Lịch hội trường")" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
     <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" Wrap="FlexWrap.Wrap">
         <RadzenDropDown TValue="int" Data="@terms" TextProperty="TenHienThi" ValueProperty="Id" @bind-Value="termId" Change="@(_ => Load())" Style="width:220px;" />
         <RadzenDropDown TValue="int" Data="@WeekOptions" TextProperty="Label" ValueProperty="Week" @bind-Value="week" Style="width:120px;" />
@@ -36,6 +37,49 @@
 }
 else if (data?.PhienBanLich != null)
 {
+    @if (!coQuyenQuanLyHoacDuyet)
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-3">
+            Lưới bên dưới chỉ hiển thị các phòng xuất hiện trong lịch cá nhân của bạn — ô trống không đồng nghĩa phòng đang trống toàn trường.
+        </RadzenAlert>
+        <RadzenCard Variant="Variant.Outlined" class="rz-mb-3">
+            <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap" Gap="0.5rem" class="rz-mb-2">
+                <RadzenText TextStyle="TextStyle.H6" Text="Kiểm tra phòng trống toàn trường & Mượn phòng" Style="margin:0;" />
+                <RadzenButton Text="Kiểm tra phòng trống" Icon="search" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Click="KiemTraPhongTrongCaNhanAsync" />
+            </RadzenStack>
+            <RadzenRow Gap="0.6rem" AlignItems="AlignItems.End" class="rz-mb-2">
+                <RadzenColumn Size="12" SizeSM="4"><RadzenFormField Text="Thứ trong tuần" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@DayOptions" TextProperty="Label" ValueProperty="Day" @bind-Value="findDay" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                <RadzenColumn Size="12" SizeSM="5"><RadzenFormField Text="Khung ca / tiết" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="string" Data="@ShiftOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="findShift" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                <RadzenColumn Size="12" SizeSM="3"><RadzenFormField Text="Sức chứa ≥" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="0" Max="1000" Step="10" @bind-Value="minCapacity" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+            </RadzenRow>
+            @if (_phongTrongApi is not null)
+            {
+                var dateCheck = data.NamHoc is not null ? DieuChinhLich.Ngay(data.NamHoc, week, findDay) : DateTime.Today;
+                var (startP, countP) = ShiftRange;
+                int endP = startP + countP - 1;
+                <RadzenDataGrid TItem="PhongTrongToaNhaDto" Data="@_phongTrongApi" AllowPaging="true" PageSize="8" Density="Density.Compact" EmptyText="Không có phòng khả dụng trong khung giờ này.">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="PhongTrongToaNhaDto" Property="Code" Title="Mã phòng" Width="105px"><Template Context="p"><b>@p.Code</b></Template></RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="PhongTrongToaNhaDto" Property="Building" Title="Tòa nhà" Width="110px" />
+                        <RadzenDataGridColumn TItem="PhongTrongToaNhaDto" Property="Capacity" Title="Sức chứa" Width="100px" />
+                        <RadzenDataGridColumn TItem="PhongTrongToaNhaDto" Title="Tình trạng" Width="170px">
+                            <Template Context="p">
+                                <RadzenBadge BadgeStyle="@(p.ConTrong && p.DuSucChua ? BadgeStyle.Success : BadgeStyle.Danger)" Text="@(p.ConTrong ? (p.DuSucChua ? "Trống & đủ chỗ" : "Trống (thiếu chỗ)") : "Đang bận")" />
+                            </Template>
+                        </RadzenDataGridColumn>
+                        <RadzenDataGridColumn TItem="PhongTrongToaNhaDto" Title="Mượn phòng" Width="140px">
+                            <Template Context="p">
+                                @if (p.ConTrong && p.DuSucChua)
+                                {
+                                    <RadzenButton Text="Lập phiếu mượn" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Primary" Click='() => Nav.NavigateTo($"/requests?tab=room&termId={termId}&fromDate={dateCheck:yyyy-MM-dd}&fromPeriod={startP}&toPeriod={endP}&roomId={p.RoomId}&capacity={Math.Max(minCapacity, 1)}")' />
+                                }
+                            </Template>
+                        </RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
+            }
+        </RadzenCard>
+    }
     @if (coQuyenQuanLyHoacDuyet)
     {
         <RadzenAccordion class="rz-mb-3">
@@ -113,7 +157,16 @@ else
     private int findDay = 2, minCapacity;
     private string findShift = "morning";
     private string? roomTypeFilter;
-    private bool isAdmin, coQuyenQuanLyHoacDuyet, hideEmptyRooms, _dangTai = true;
+    private bool isAdmin, coQuyenQuanLyHoacDuyet, _isPersonalRoomView, hideEmptyRooms, _dangTai = true;
+    private List<PhongTrongToaNhaDto>? _phongTrongApi;
+
+    private async Task KiemTraPhongTrongCaNhanAsync()
+    {
+        if (data?.NamHoc is null) return;
+        var dt = DieuChinhLich.Ngay(data.NamHoc, week, findDay);
+        var (startP, countP) = ShiftRange;
+        _phongTrongApi = await DichVuOps.TimPhongTrongTheoToaNhaAsync(termId, dt, dt, startP, startP + countP - 1, minCapacity);
+    }
     private List<AcademicTerm> terms = new();
     private List<Room> rooms = new();
     private DuLieuThoiKhoaBieuNam? data;
@@ -220,6 +273,7 @@ else
             var (_, role, _, teacher, group) = await ThongTinNguoiDungHelper.DocThongTinTuTrangThaiAsync(Auth);
             isAdmin = role == UserRole.Admin;
             coQuyenQuanLyHoacDuyet = ThongTinNguoiDungHelper.CoQuyenPheDuyet(role);
+            _isPersonalRoomView = !coQuyenQuanLyHoacDuyet;
             if ((role == UserRole.GiaoVien && teacher == null) || (role == UserRole.SinhVien && group == null)) { data = null; return; }
             var versionId = await Reports.LayMaPhienBanHienThiAsync(termId, chiLayDaCongBo: true);
             if (!versionId.HasValue)

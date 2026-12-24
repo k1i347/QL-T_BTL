@@ -336,7 +336,7 @@ public class DieuChinhLich(IDbContextFactory<UngDungDbContext> factory, DichVuXe
         return await db.ScheduleChanges.Where(x => chain.Contains(x.VersionId)).OrderByDescending(x => x.Id).ToListAsync();
     }
 
-    public async Task<KetQuaXuLy> DoiGiaoVienBuoi(int version, int slotId, int revision, int newTeacherId, string reason, int userId)
+    public async Task<KetQuaXuLy> DoiGiaoVienBuoi(int version, int slotId, int revision, int newTeacherId, string reason, int userId, bool laGiamThi2 = false)
     {
         await using var db = await factory.CreateDbContextAsync();
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
@@ -348,26 +348,37 @@ public class DieuChinhLich(IDbContextFactory<UngDungDbContext> factory, DichVuXe
             return KetQuaXuLy.Loi("Chỉ Admin được đổi giảng viên trên bản dự thảo hoặc bản đã công bố.");
 
         var slot = await db.ScheduleSlots
-            .Include(x => x.ClassGroup).Include(x => x.Subject).Include(x => x.Teacher).Include(x => x.Room)
+            .Include(x => x.ClassGroup).Include(x => x.Subject).Include(x => x.Teacher).Include(x => x.SecondProctor).Include(x => x.Room)
             .FirstOrDefaultAsync(x => x.Id == slotId && x.TimetableVersionId == version);
         if (slot is null || slot.Status == SlotStatus.CancelledByEvent || slot.Revision != revision)
             return KetQuaXuLy.Loi("Buổi đã thay đổi. Hãy tải lại lịch và chọn lại.");
         if (slot.IsLocked)
             return KetQuaXuLy.Loi("Buổi học/thi này đang bị khóa (🔒). Hãy mở khóa trước khi đổi giảng viên.");
-        if (slot.TeacherId == newTeacherId)
+        if (laGiamThi2 && !slot.IsExam)
+            return KetQuaXuLy.Loi("Chỉ ca thi mới có Giám thị 2 (CBCT 2).");
+        if (laGiamThi2 && slot.SecondProctorId == newTeacherId)
+            return KetQuaXuLy.Loi("Giám thị 2 được chọn trùng với Giám thị 2 hiện tại.");
+        if (!laGiamThi2 && slot.TeacherId == newTeacherId)
             return KetQuaXuLy.Loi("Giảng viên được chọn trùng với giảng viên hiện tại.");
+        if (laGiamThi2 && slot.TeacherId == newTeacherId)
+            return KetQuaXuLy.Loi("Giám thị 2 không được trùng với Giám thị 1 (CBCT 1).");
+        if (!laGiamThi2 && slot.IsExam && slot.SecondProctorId == newTeacherId)
+            return KetQuaXuLy.Loi("Giám thị 1 không được trùng với Giám thị 2 (CBCT 2).");
 
         var newTeacher = await db.Teachers.FindAsync(newTeacherId);
         if (newTeacher is null) return KetQuaXuLy.Loi("Không tìm thấy giảng viên thay thế.");
 
-        var coChuyenMon = await db.TeacherSubjects.AsNoTracking()
-            .AnyAsync(ts => ts.TeacherId == newTeacherId && ts.SubjectId == slot.SubjectId);
-        if (!coChuyenMon)
+        if (!slot.IsExam)
         {
-            bool bangChuyenMonTrong = !await db.TeacherSubjects.AsNoTracking().AnyAsync(ts => ts.SubjectId == slot.SubjectId);
-            int khoaId = slot.Subject?.DepartmentId ?? slot.Teacher?.DepartmentId ?? 0;
-            if (!bangChuyenMonTrong || (khoaId > 0 && newTeacher.DepartmentId != khoaId))
-                return KetQuaXuLy.Loi($"Giảng viên thay thế ({newTeacher.FullName}) chưa được phân công chuyên môn cho môn {slot.Subject?.Name}.");
+            var coChuyenMon = await db.TeacherSubjects.AsNoTracking()
+                .AnyAsync(ts => ts.TeacherId == newTeacherId && ts.SubjectId == slot.SubjectId);
+            if (!coChuyenMon)
+            {
+                bool bangChuyenMonTrong = !await db.TeacherSubjects.AsNoTracking().AnyAsync(ts => ts.SubjectId == slot.SubjectId);
+                int khoaId = slot.Subject?.DepartmentId ?? slot.Teacher?.DepartmentId ?? 0;
+                if (!bangChuyenMonTrong || (khoaId > 0 && newTeacher.DepartmentId != khoaId))
+                    return KetQuaXuLy.Loi($"Giảng viên thay thế ({newTeacher.FullName}) chưa được phân công chuyên môn cho môn {slot.Subject?.Name}.");
+            }
         }
 
         var ctx = await scheduler.XayDungBoiCanhXepLichAsync(plan.AcademicTermId, plan.PlanId);
@@ -377,13 +388,23 @@ public class DieuChinhLich(IDbContextFactory<UngDungDbContext> factory, DichVuXe
             return KetQuaXuLy.Loi($"Giảng viên {newTeacher.FullName} đã báo bận vào thời gian này.");
 
         var allSlots = await db.ScheduleSlots.Where(x => x.TimetableVersionId == version).ToListAsync();
-        var candidate = Chuyen(slot, new(slot.Id, slot.Revision, slot.WeekNumber, slot.DayOfWeek, slot.StartPeriod, slot.RoomId, newTeacherId), ctx);
+        var candidate = Chuyen(slot, new(slot.Id, slot.Revision, slot.WeekNumber, slot.DayOfWeek, slot.StartPeriod, slot.RoomId, laGiamThi2 ? null : newTeacherId), ctx);
+        if (laGiamThi2)
+        {
+            candidate.SecondProctorId = newTeacherId;
+            candidate.SecondProctor = null;
+        }
         var report = rules.KiemTraMotBuoiHoc(candidate, allSlots.Where(x => x.Id != slot.Id), ctx, slot.IsMakeup);
         if (report.CoXungDotCung)
             return KetQuaXuLy.Loi(report.DanhSachXungDotCung[0].MoTaChiTiet);
 
-        var oldName = slot.Teacher?.FullName ?? $"GV#{slot.TeacherId}";
-        slot.TeacherId = newTeacherId;
+        var oldName = laGiamThi2
+            ? (slot.SecondProctor?.FullName ?? (slot.SecondProctorId.HasValue ? $"GV#{slot.SecondProctorId}" : "Chưa phân công"))
+            : (slot.Teacher?.FullName ?? $"GV#{slot.TeacherId}");
+        if (laGiamThi2)
+            slot.SecondProctorId = newTeacherId;
+        else
+            slot.TeacherId = newTeacherId;
         slot.Revision++;
         plan.DigitalSignaturePath = null;
         plan.SignatureHash = null;
@@ -396,10 +417,10 @@ public class DieuChinhLich(IDbContextFactory<UngDungDbContext> factory, DichVuXe
             AcademicTermId = plan.AcademicTermId,
             EntityType = nameof(ScheduleSlot),
             EntityId = slot.Id,
-            ActionType = "ChangeSlotTeacher",
-            OldValueJson = System.Text.Json.JsonSerializer.Serialize(new { GiaoVienCu = oldName, slot.WeekNumber, slot.DayOfWeek, slot.StartPeriod }),
-            NewValueJson = System.Text.Json.JsonSerializer.Serialize(new { GiaoVienMoi = newTeacher.FullName, slot.WeekNumber, slot.DayOfWeek, slot.StartPeriod }),
-            Reason = string.IsNullOrWhiteSpace(reason) ? "Đổi giảng viên cùng Khoa cho buổi học" : reason.Trim(),
+            ActionType = laGiamThi2 ? "ChangeSecondProctor" : "ChangeSlotTeacher",
+            OldValueJson = System.Text.Json.JsonSerializer.Serialize(new { GiaoVienCu = oldName, VaiTro = laGiamThi2 ? "CBCT 2" : (slot.IsExam ? "CBCT 1" : "GV"), slot.WeekNumber, slot.DayOfWeek, slot.StartPeriod }),
+            NewValueJson = System.Text.Json.JsonSerializer.Serialize(new { GiaoVienMoi = newTeacher.FullName, VaiTro = laGiamThi2 ? "CBCT 2" : (slot.IsExam ? "CBCT 1" : "GV"), slot.WeekNumber, slot.DayOfWeek, slot.StartPeriod }),
+            Reason = string.IsNullOrWhiteSpace(reason) ? (laGiamThi2 ? "Đổi Giám thị 2 (CBCT 2)" : "Đổi giảng viên cùng Khoa cho buổi học") : reason.Trim(),
             PerformedByUserId = user.Id,
             PerformedByName = user.FullName,
             Timestamp = DateTime.UtcNow
@@ -407,7 +428,7 @@ public class DieuChinhLich(IDbContextFactory<UngDungDbContext> factory, DichVuXe
 
         await db.SaveChangesAsync();
         await tx.CommitAsync();
-        return KetQuaXuLy.Ok($"Đã đổi giảng viên buổi {slot.ClassGroup?.Code} · {slot.Subject?.ShortCode} (Tuần {slot.WeekNumber}) từ {oldName} sang {newTeacher.FullName}.");
+        return KetQuaXuLy.Ok($"Đã đổi {(laGiamThi2 ? "CBCT 2" : "giảng viên/CBCT 1")} buổi {slot.ClassGroup?.Code} · {slot.Subject?.ShortCode} (Tuần {slot.WeekNumber}) từ {oldName} sang {newTeacher.FullName}.");
     }
 
     public async Task<KetQuaXuLy> XoaBuoi(int version, int slotId, string reason, int userId)
@@ -630,8 +651,12 @@ public class DieuChinhLich(IDbContextFactory<UngDungDbContext> factory, DichVuXe
 
         var version = await db.TimetableVersions.FindAsync(versionId);
         if (version is null) return KetQuaXuLy.Loi("Không tìm thấy phiên bản lịch.");
-        if (version.Status is TimetableStatus.Published or TimetableStatus.Archived or TimetableStatus.PendingApproval)
-            return KetQuaXuLy.Loi("Không được xóa phiên bản đã công bố, lưu trữ hoặc đang chờ duyệt.");
+        if (version.Status == TimetableStatus.Published)
+            return KetQuaXuLy.Loi("Không được xóa lịch chính thức đang áp dụng. Hãy công bố phiên bản thay thế (bản cũ tự chuyển sang Lưu trữ) rồi mới xóa.");
+        if (version.Status == TimetableStatus.PendingApproval)
+            return KetQuaXuLy.Loi("Phiên bản đang chờ duyệt: cần Lãnh đạo từ chối trước khi xóa.");
+        if (version.Status == TimetableStatus.Archived && !choPhepXoaCongBo)
+            return KetQuaXuLy.Loi("Phiên bản lưu trữ (từng công bố) chỉ được xóa khi xác nhận xóa vĩnh viễn.");
 
         await db.TimetableVersions
             .Where(v => v.ParentVersionId == versionId)
@@ -651,7 +676,7 @@ public class DieuChinhLich(IDbContextFactory<UngDungDbContext> factory, DichVuXe
             ActionType = "DeleteVersion",
             OldValueJson = System.Text.Json.JsonSerializer.Serialize(new { version.Name, TrangThai = version.Status.ToLabel() }),
             NewValueJson = "{}",
-            Reason = version.Status == TimetableStatus.Published ? "Xóa phiên bản đã công bố" : "Xóa phiên bản lịch",
+            Reason = version.Status == TimetableStatus.Archived ? "Xóa vĩnh viễn phiên bản lưu trữ (từng công bố)" : "Xóa phiên bản lịch",
             PerformedByUserId = user.Id,
             PerformedByName = user.FullName,
             Timestamp = DateTime.UtcNow
@@ -810,7 +835,7 @@ public class DieuChinhLich(IDbContextFactory<UngDungDbContext> factory, DichVuXe
             .ToListAsync();
 
         var affected = draftSlots
-            .Where(s => s.TeacherId == lb.TeacherId &&
+            .Where(s => BoKiemTraXungDotLich.BuoiThuocGiaoVien(s, lb.TeacherId) &&
                         BoKiemTraXungDotLich.KhopLichBan(lb, term, s.WeekNumber, s.DayOfWeek, s.StartPeriod, s.PeriodCount))
             .ToList();
         if (affected.Count == 0)
@@ -829,23 +854,25 @@ public class DieuChinhLich(IDbContextFactory<UngDungDbContext> factory, DichVuXe
                 continue;
             }
 
+            bool isSecondProctor = slot.IsExam && slot.SecondProctorId == lb.TeacherId && slot.TeacherId != lb.TeacherId;
             if (uuTienThayGiaoVien)
             {
                 var qualifiedIds = teacherSubjects.Where(ts => ts.SubjectId == slot.SubjectId).Select(ts => ts.TeacherId).ToHashSet();
                 var subTeacher = ctx.DanhMucGiaoVien.Values
-                    .Where(t => t.Id != slot.TeacherId && (qualifiedIds.Count == 0 ? t.DepartmentId == slot.Subject?.DepartmentId : qualifiedIds.Contains(t.Id)))
+                    .Where(t => t.Id != slot.TeacherId && t.Id != slot.SecondProctorId && (slot.IsExam || qualifiedIds.Count == 0 ? (slot.IsExam || t.DepartmentId == slot.Subject?.DepartmentId) : qualifiedIds.Contains(t.Id)))
                     .FirstOrDefault(t =>
                         !ctx.DanhSachLichBan.Any(b => b.TeacherId == t.Id && b.IsApproved &&
                             BoKiemTraXungDotLich.KhopLichBan(b, term, slot.WeekNumber, slot.DayOfWeek, slot.StartPeriod, slot.PeriodCount)) &&
-                        !draftSlots.Any(o => o.Id != slot.Id && o.TeacherId == t.Id && o.WeekNumber == slot.WeekNumber && o.DayOfWeek == slot.DayOfWeek &&
+                        !draftSlots.Any(o => o.Id != slot.Id && BoKiemTraXungDotLich.BuoiThuocGiaoVien(o, t.Id) && o.WeekNumber == slot.WeekNumber && o.DayOfWeek == slot.DayOfWeek &&
                             BoKiemTraXungDotLich.KiemTraTrungKhoangTiet(o.StartPeriod, o.PeriodCount, slot.StartPeriod, slot.PeriodCount)));
 
                 if (subTeacher is not null)
                 {
-                    var res = await DoiGiaoVienBuoi(draftId, slot.Id, slot.Revision, subTeacher.Id, $"Thay GV do {lb.Teacher?.FullName} bận ({lb.Reason})", userId);
+                    var res = await DoiGiaoVienBuoi(draftId, slot.Id, slot.Revision, subTeacher.Id, $"Thay {(isSecondProctor ? "CBCT 2" : "GV/CBCT 1")} do {lb.Teacher?.FullName} bận ({lb.Reason})", userId, laGiamThi2: isSecondProctor);
                     if (res.ThanhCong)
                     {
-                        slot.TeacherId = subTeacher.Id;
+                        if (isSecondProctor) slot.SecondProctorId = subTeacher.Id;
+                        else slot.TeacherId = subTeacher.Id;
                         slot.Revision++;
                         changedCount++;
                         continue;

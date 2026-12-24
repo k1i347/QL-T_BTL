@@ -19,6 +19,9 @@ public class KetQuaDeXuatHocBu
 
 public class DichVuSuKienDotXuatVaHocBu(ApiClient api)
 {
+    public Task<ApiReadResult<List<EmergencyEvent>>> TryLayDanhSachSuKienAsync(int maNamHoc)
+        => api.TryGetAsync<List<EmergencyEvent>>($"api/events?termId={maNamHoc}");
+
     public async Task<List<EmergencyEvent>> LayDanhSachSuKienAsync(int maNamHoc)
         => await api.GetAsync<List<EmergencyEvent>>($"api/events?termId={maNamHoc}") ?? new();
 

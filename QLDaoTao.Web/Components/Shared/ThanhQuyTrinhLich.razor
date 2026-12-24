@@ -1,31 +1,27 @@
 @inject NavigationManager Nav
 @inject AuthenticationStateProvider AuthStateProvider
 
-<RadzenCard Variant="Variant.Outlined" class="rz-mb-3 rz-p-2">
-    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.35rem" Wrap="FlexWrap.Wrap">
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.15rem" class="thanh-quy-trinh rz-mb-3">
         @foreach (var buoc in CacBuoc)
         {
             var laHienTai = BuocHienTai == buoc.So;
             var daQua = BuocHienTai > buoc.So;
             var coQuyen = CoQuyenTruyCap(buoc.Roles);
-            var style = laHienTai ? ButtonStyle.Primary : (daQua ? ButtonStyle.Success : ButtonStyle.Base);
-            var variant = laHienTai ? Variant.Filled : (daQua ? Variant.Flat : Variant.Outlined);
             var label = buoc.So == 7 && SoPhongCanDoi > 0 ? $"{buoc.So}. {buoc.Ten} ({SoPhongCanDoi})" : $"{buoc.So}. {buoc.Ten}";
             <RadzenButton Text="@label"
-                          Icon="@(daQua ? "check_circle" : (coQuyen ? buoc.Icon : "lock"))"
-                          ButtonStyle="@style"
-                          Variant="@variant"
-                          Size="ButtonSize.Small"
+                          Icon="@(daQua ? "check_circle" : (coQuyen ? null : "lock"))"
+                          ButtonStyle="@(laHienTai ? ButtonStyle.Primary : (daQua ? ButtonStyle.Success : ButtonStyle.Base))"
+                          Variant="@(laHienTai ? Variant.Filled : Variant.Text)"
+                          Size="ButtonSize.ExtraSmall"
                           Disabled="@(!coQuyen)"
                           title="@(coQuyen ? buoc.Ten : "Chỉ dành cho Phòng QLĐT (Admin)")"
                           Click="@(() => Nav.NavigateTo(buoc.Href))" />
             @if (buoc.So < 7)
             {
-                <RadzenIcon Icon="chevron_right" Style="color:var(--rz-text-tertiary-color); font-size:16px;" />
+                <RadzenIcon Icon="chevron_right" Style="color:var(--rz-text-tertiary-color); font-size:14px;" />
             }
         }
-    </RadzenStack>
-</RadzenCard>
+</RadzenStack>
 
 @code {
     [Parameter] public int BuocHienTai { get; set; } = 1;

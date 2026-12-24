@@ -237,8 +237,10 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
             if (step == WorkflowStep.XepTuDong)
             {
                 var feasibility = await DanhGiaDoKhaThiAsync(plan.AcademicTermId, plan.Id);
-                if (feasibility.KetLuanChung == "KhongKhaThi")
-                    return KetQuaXuLy.Loi("Đợt còn điểm nghẽn không khả thi. Hãy xử lý trước khi xếp tự động.");
+                if (!feasibility.DuDuLieuKiemTra || feasibility.KetLuanChung is "KhongKhaThi" or "ThieuDuLieu")
+                    return KetQuaXuLy.Loi(feasibility.KetLuanChung == "ThieuDuLieu"
+                        ? "Chưa đủ dữ liệu để đánh giá khả thi. Hãy bổ sung CTK và phân năm trước khi xếp tự động."
+                        : "Đợt còn điểm nghẽn không khả thi. Hãy xử lý trước khi xếp tự động.");
             }
             if (step >= WorkflowStep.XepThuCong)
             {
@@ -282,8 +284,20 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
             if (plan.CurrentStep != WorkflowStep.KhoaPhanGiaoVien)
                 return KetQuaXuLy.Loi("Chỉ được khóa phân công ở bước Khoa phân công giảng viên.");
             var input = await KiemTraDauVaoDotAsync(planId);
-            if (input.SoPhanCongNam == 0 || input.SoPhanCongChuaGv > 0)
-                return KetQuaXuLy.Loi("Còn học phần chưa phân công giảng viên.");
+            if (input.SoPhanCongNam == 0 || input.SoPhanCongChuaGv > 0 ||
+                input.SoHocPhanThieuPhanNam > 0 || input.SoHocPhanThieuTiet > 0 || input.SoHocPhanTrungLap > 0)
+            {
+                var lyDo = new List<string>();
+                if (input.SoPhanCongNam == 0) lyDo.Add("chưa có dòng phân năm nào");
+                if (input.SoHocPhanThieuPhanNam > 0) lyDo.Add($"thiếu {input.SoHocPhanThieuPhanNam} học phần theo CTK");
+                if (input.SoHocPhanThieuTiet > 0) lyDo.Add($"{input.SoHocPhanThieuTiet} học phần thiếu số tiết");
+                if (input.SoHocPhanTrungLap > 0) lyDo.Add($"{input.SoHocPhanTrungLap} học phần bị trùng dòng phân năm");
+                if (input.SoPhanCongChuaGv > 0) lyDo.Add($"{input.SoPhanCongChuaGv} học phần chưa phân công GV");
+                var chiTiet = input.DanhSachThieuChiTiet.Count > 0
+                    ? " Chi tiết: " + string.Join("; ", input.DanhSachThieuChiTiet.Take(5))
+                    : "";
+                return KetQuaXuLy.Loi($"Chưa thể khóa phân công ({string.Join(", ", lyDo)}).{chiTiet}");
+            }
         }
         else if (plan.IsTeacherAssignmentLocked)
         {
@@ -340,6 +354,14 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
             .Where(p => p.AcademicTermId == plan.AcademicTermId && p.IsActive)
             .ToListAsync();
 
+        var allClasses = await csdl.ClassGroups.AsNoTracking().ToListAsync();
+        var allRelations = await csdl.ClassRelations.AsNoTracking().ToListAsync();
+        var subjectsById = await csdl.Subjects.AsNoTracking()
+            .Include(s => s.Department)
+            .ToDictionaryAsync(s => s.Id);
+        var adjMap = DichVuXepLichTuDong.XayDungTapLopXungDot(allClasses, allRelations);
+        var classByIdAll = allClasses.ToDictionary(c => c.Id);
+
         int lopCoCtk = classes.Count(c => programs.Any(p => p.MajorCode == c.MajorCode && p.CohortName == c.CohortName && p.Items.Count > 0));
         int lopCtkChuaChot = classes.Count(c =>
             programs.Any(p => p.MajorCode == c.MajorCode && p.CohortName == c.CohortName && p.Items.Count > 0) &&
@@ -358,10 +380,103 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
         var skRieng = await csdl.ClassLeaveEvents.CountAsync(x => x.AcademicTermId == plan.AcademicTermId && x.IsApproved);
 
         var canhBao = new List<string>();
+        var thieuChiTiet = new List<string>();
+        int soHpDuKien = 0, soHpThieu = 0, soHpThieuTiet = 0, soHpTrung = 0;
+
         if (classes.Count == 0) canhBao.Add("Chưa có lớp học nào được gắn vào đợt xếp TKB.");
         if (lopCoCtk < classes.Count) canhBao.Add($"Còn {classes.Count - lopCoCtk} lớp chưa có Chương trình đào tạo (CTK) đang áp dụng.");
         if (lopCtkChuaChot > 0) canhBao.Add($"Còn {lopCtkChuaChot} lớp có CTK chưa chốt (cần chốt CTK trước khi sang Bước 3 - Khoa phân công GV).");
         if (assignments.Count == 0) canhBao.Add("Chưa có dữ liệu Phân năm (TeachingAssignment). Hãy kéo phân năm từ CTK ở Bước 2.");
+
+        // DT02: Đối chiếu từng lớp thường và từng học phần dự kiến trong CTK với phân năm (hỗ trợ ghép/tách lớp).
+        var checkedDuplicates = new HashSet<(int ClassId, int SubjectId)>();
+        foreach (var lop in classes.Where(c => c.ClassType == ClassType.Thuong).OrderBy(c => c.Code))
+        {
+            var ct = programs.FirstOrDefault(p => p.MajorCode == lop.MajorCode && p.CohortName == lop.CohortName && p.IsLocked && p.Items.Count > 0)
+                  ?? programs.FirstOrDefault(p => p.MajorCode == lop.MajorCode && p.CohortName == lop.CohortName && p.Items.Count > 0);
+            if (ct is null) continue;
+
+            var relatedDerivedIds = adjMap.TryGetValue(lop.Id, out var rel)
+                ? rel.Where(id => classByIdAll.TryGetValue(id, out var rc) && rc.ClassType != ClassType.Thuong).ToHashSet()
+                : new HashSet<int>();
+            var relatedMergedIds = relatedDerivedIds
+                .Where(id => classByIdAll.TryGetValue(id, out var rc) && rc.ClassType == ClassType.LopGhep).ToHashSet();
+            var relatedSplitIds = relatedDerivedIds
+                .Where(id => classByIdAll.TryGetValue(id, out var rc) && rc.ClassType == ClassType.LopTach).ToHashSet();
+
+            foreach (var item in ct.Items)
+            {
+                soHpDuKien++;
+                var sub = subjectsById.GetValueOrDefault(item.SubjectId);
+                var subCode = sub?.Code ?? sub?.ShortCode ?? $"MH#{item.SubjectId}";
+                var deptName = sub?.Department?.Name ?? "Chưa rõ khoa";
+
+                var directRows = assignments.Where(a => a.ClassGroupId == lop.Id && a.SubjectId == item.SubjectId).ToList();
+                var mergedRows = assignments.Where(a => relatedMergedIds.Contains(a.ClassGroupId) && a.SubjectId == item.SubjectId).ToList();
+                var splitRows = assignments.Where(a => relatedSplitIds.Contains(a.ClassGroupId) && a.SubjectId == item.SubjectId).ToList();
+                var allRows = directRows.Concat(mergedRows).Concat(splitRows).ToList();
+
+                if (allRows.Count == 0)
+                {
+                    soHpThieu++;
+                    var msg = $"Lớp {lop.Code} thiếu phân năm môn {subCode} ({item.Semester}, {item.PlannedTotalPeriods} tiết, {deptName}).";
+                    thieuChiTiet.Add(msg);
+                    canhBao.Add(msg);
+                    continue;
+                }
+
+                bool hasDup = directRows.Count > 1
+                    || (directRows.Count > 0 && mergedRows.Count > 0)
+                    || mergedRows.GroupBy(r => r.ClassGroupId).Any(g => g.Count() > 1)
+                    || splitRows.GroupBy(r => r.ClassGroupId).Any(g => g.Count() > 1);
+                if (hasDup && checkedDuplicates.Add((lop.Id, item.SubjectId)))
+                {
+                    soHpTrung++;
+                    var msg = $"Lớp {lop.Code} có dòng phân năm trùng lặp cho môn {subCode} ({allRows.Count} dòng, {deptName}).";
+                    thieuChiTiet.Add(msg);
+                    canhBao.Add(msg);
+                }
+
+                if (directRows.Count > 0)
+                {
+                    int tongTiet = directRows.Sum(r => r.TotalPeriods);
+                    if (tongTiet < item.PlannedTotalPeriods)
+                    {
+                        soHpThieuTiet++;
+                        var msg = $"Lớp {lop.Code} thiếu tiết môn {subCode} ({tongTiet}/{item.PlannedTotalPeriods} tiết, {deptName}).";
+                        thieuChiTiet.Add(msg);
+                        canhBao.Add(msg);
+                    }
+                }
+                else if (mergedRows.Count > 0)
+                {
+                    int tongTietGhep = mergedRows.Sum(r => r.TotalPeriods);
+                    if (tongTietGhep < item.PlannedTotalPeriods)
+                    {
+                        soHpThieuTiet++;
+                        var msg = $"Lớp ghép của {lop.Code} thiếu tiết môn {subCode} ({tongTietGhep}/{item.PlannedTotalPeriods} tiết, {deptName}).";
+                        thieuChiTiet.Add(msg);
+                        canhBao.Add(msg);
+                    }
+                }
+                else if (splitRows.Count > 0)
+                {
+                    foreach (var sg in splitRows.GroupBy(r => r.ClassGroupId))
+                    {
+                        int tongTietTach = sg.Sum(r => r.TotalPeriods);
+                        if (tongTietTach < item.PlannedTotalPeriods)
+                        {
+                            soHpThieuTiet++;
+                            var splitCode = classByIdAll.GetValueOrDefault(sg.Key)?.Code ?? $"LopTach#{sg.Key}";
+                            var msg = $"Nhóm tách {splitCode} (của {lop.Code}) thiếu tiết môn {subCode} ({tongTietTach}/{item.PlannedTotalPeriods} tiết, {deptName}).";
+                            thieuChiTiet.Add(msg);
+                            canhBao.Add(msg);
+                        }
+                    }
+                }
+            }
+        }
+
         if (chuaGv > 0) canhBao.Add($"Còn {chuaGv} học phần chưa phân công giáo viên giảng dạy.");
 
         foreach (var pair in assignments.Select(a => (a.ClassGroupId, a.RequiredRoomType)).Distinct())
@@ -381,6 +496,11 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
             SoSuKienNghiRieng = skRieng,
             SoPhanCongNam = assignments.Count,
             SoPhanCongChuaGv = chuaGv,
+            SoHocPhanDuKien = soHpDuKien,
+            SoHocPhanThieuPhanNam = soHpThieu,
+            SoHocPhanThieuTiet = soHpThieuTiet,
+            SoHocPhanTrungLap = soHpTrung,
+            DanhSachThieuChiTiet = thieuChiTiet,
             CanhBao = canhBao
         };
     }
@@ -845,22 +965,78 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
 
     // ==================== 3. KHOA PHÂN CÔNG GIÁO VIÊN ====================
 
-    public async Task<List<TienDoPhanCongKhoaDto>> LayTienDoPhanCongKhoaAsync(int academicTermId)
+    public async Task<List<TienDoPhanCongKhoaDto>> LayTienDoPhanCongKhoaAsync(int academicTermId, int? planId = null)
     {
         await using var csdl = await nhaMayDb.CreateDbContextAsync();
         var depts = await csdl.Departments.AsNoTracking().OrderBy(d => d.Code).ToListAsync();
+        var subjectsById = await csdl.Subjects.AsNoTracking().ToDictionaryAsync(s => s.Id);
+        HashSet<int>? scopeClassIds = null;
+        List<ClassGroup> scopeClasses = new();
+
+        if (planId.HasValue)
+        {
+            var plan = await csdl.TimetablePlans.AsNoTracking().FirstOrDefaultAsync(p => p.Id == planId.Value && p.AcademicTermId == academicTermId);
+            if (plan is not null)
+            {
+                scopeClassIds = await LayPhamViLopAsync(csdl, plan);
+                scopeClasses = await csdl.ClassGroups.AsNoTracking().Where(c => scopeClassIds.Contains(c.Id)).ToListAsync();
+            }
+        }
+        else
+        {
+            scopeClasses = await csdl.ClassGroups.AsNoTracking().Where(c => c.ClassType == ClassType.Thuong).ToListAsync();
+        }
+
         var assignments = await csdl.TeachingAssignments
             .AsNoTracking()
             .Include(a => a.Subject)
-            .Where(a => a.AcademicTermId == academicTermId)
+            .Where(a => a.AcademicTermId == academicTermId && (scopeClassIds == null || scopeClassIds.Contains(a.ClassGroupId)))
             .ToListAsync();
+
+        var programs = await csdl.TrainingPrograms.AsNoTracking()
+            .Include(p => p.Items)
+            .Where(p => p.AcademicTermId == academicTermId && p.IsActive)
+            .ToListAsync();
+
+        var expectedByDept = new Dictionary<int, int>();
+        foreach (var lop in scopeClasses.Where(c => c.ClassType == ClassType.Thuong))
+        {
+            var ct = programs.FirstOrDefault(p => p.MajorCode == lop.MajorCode && p.CohortName == lop.CohortName && p.IsLocked && p.Items.Count > 0)
+                  ?? programs.FirstOrDefault(p => p.MajorCode == lop.MajorCode && p.CohortName == lop.CohortName && p.Items.Count > 0);
+            if (ct is null) continue;
+            foreach (var item in ct.Items)
+            {
+                if (subjectsById.TryGetValue(item.SubjectId, out var sub) && sub.DepartmentId > 0)
+                    expectedByDept[sub.DepartmentId] = expectedByDept.GetValueOrDefault(sub.DepartmentId) + 1;
+            }
+        }
 
         var result = new List<TienDoPhanCongKhoaDto>();
         foreach (var d in depts)
         {
             var list = assignments.Where(a => a.Subject?.DepartmentId == d.Id).ToList();
             int tong = list.Count;
+            int duKien = expectedByDept.GetValueOrDefault(d.Id);
             int daPhan = list.Count(a => a.IsTeacherAssigned && a.TeacherId > 0);
+            string trangThai;
+            double tyLe;
+            if (tong == 0 && duKien == 0)
+            {
+                trangThai = "KhongThamGia";
+                tyLe = 0;
+            }
+            else if (tong == 0 && duKien > 0)
+            {
+                trangThai = "ChuaNhanPhanNam";
+                tyLe = 0;
+            }
+            else
+            {
+                int mau = Math.Max(tong, duKien);
+                tyLe = Math.Round(daPhan * 100.0 / mau, 1);
+                trangThai = daPhan >= mau ? "HoanThanh" : "DangPhanCong";
+            }
+
             result.Add(new TienDoPhanCongKhoaDto
             {
                 DepartmentId = d.Id,
@@ -868,9 +1044,62 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
                 TenKhoa = d.Name,
                 TongPhanCong = tong,
                 DaPhanGiaoVien = daPhan,
-                ChuaPhanGiaoVien = tong - daPhan,
-                TyLeHoanThanh = tong == 0 ? 100 : Math.Round(daPhan * 100.0 / tong, 1)
+                ChuaPhanGiaoVien = Math.Max(0, Math.Max(tong, duKien) - daPhan),
+                TyLeHoanThanh = tyLe,
+                SoHocPhanDuKien = duKien,
+                TrangThaiTienDo = trangThai
             });
+        }
+        return result;
+    }
+
+    // K05: Tính trạng thái khóa hiệu lực từng phân công (bao gồm lớp ghép / tách liên quan) bằng chính phép tính của máy chủ khi lưu.
+    public async Task<List<TrangThaiKhoaPhanCongDto>> LayTrangThaiKhoaPhanCongAsync(int academicTermId)
+    {
+        await using var csdl = await nhaMayDb.CreateDbContextAsync();
+        var assignments = await csdl.TeachingAssignments.AsNoTracking()
+            .Include(a => a.ClassGroup)
+            .Where(a => a.AcademicTermId == academicTermId)
+            .ToListAsync();
+        var lockedPlans = await csdl.TimetablePlans.AsNoTracking()
+            .Where(p => p.AcademicTermId == academicTermId && p.IsTeacherAssignmentLocked)
+            .OrderBy(p => p.Id)
+            .ToListAsync();
+        var allClasses = await csdl.ClassGroups.AsNoTracking().ToDictionaryAsync(c => c.Id);
+
+        var planScopes = new List<(TimetablePlan Plan, bool LockAll, HashSet<int> RawIds, HashSet<int> ScopeIds)>();
+        foreach (var p in lockedPlans)
+        {
+            var raw = BoiCanhXepLich.TachDanhSachLopId(p.ClassIdsJson).ToHashSet();
+            var scope = raw.Count == 0 ? new HashSet<int>() : await LayPhamViLopAsync(csdl, p);
+            planScopes.Add((p, raw.Count == 0, raw, scope));
+        }
+
+        var result = new List<TrangThaiKhoaPhanCongDto>();
+        foreach (var a in assignments)
+        {
+            if (a.IsYearPlanLocked)
+            {
+                result.Add(new(a.Id, true, "Đã khóa ở bước Phân năm (Bước 2). Liên hệ Phòng QLĐT để mở lại.", "", a.ClassGroup?.Code ?? ""));
+                continue;
+            }
+            var hit = planScopes.FirstOrDefault(ps => ps.LockAll || ps.ScopeIds.Contains(a.ClassGroupId));
+            if (hit.Plan is not null)
+            {
+                string lopGoc = hit.LockAll
+                    ? "Toàn bộ lớp trong năm học"
+                    : (hit.RawIds.Contains(a.ClassGroupId)
+                        ? (a.ClassGroup?.Code ?? $"Lớp#{a.ClassGroupId}")
+                        : string.Join(", ", hit.RawIds.Select(id => allClasses.GetValueOrDefault(id)?.Code ?? $"#{id}")));
+                string loai = hit.RawIds.Contains(a.ClassGroupId) || hit.LockAll
+                    ? $"Đợt '{hit.Plan.Name}' đã khóa phân công GV."
+                    : $"Bị khóa theo quan hệ lớp ghép/tách thuộc đợt '{hit.Plan.Name}' (lớp gốc: {lopGoc}).";
+                result.Add(new(a.Id, true, loai + " Đề nghị Phòng QLĐT mở khóa ở Bước 1 nếu cần sửa.", hit.Plan.Name, lopGoc));
+            }
+            else
+            {
+                result.Add(new(a.Id, false, "", "", ""));
+            }
         }
         return result;
     }
@@ -906,14 +1135,43 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
             return KetQuaXuLy.Loi("Khoa chỉ được phân công giảng viên thuộc đơn vị mình.");
 
         bool dungChuyenMon = await csdl.TeacherSubjects.AnyAsync(ts => ts.TeacherId == teacherId && ts.SubjectId == pc.SubjectId);
-        bool coBuoiHoc = await csdl.ScheduleSlots.AnyAsync(s => s.TeachingAssignmentId == pc.Id);
+        int oldTeacherId = pc.TeacherId;
+        var oldGvName = oldTeacherId > 0
+            ? (await csdl.Teachers.AsNoTracking().Where(t => t.Id == oldTeacherId).Select(t => t.FullName).FirstOrDefaultAsync() ?? $"GV#{oldTeacherId}")
+            : "Chưa phân";
+        var publishedFutureSlots = await csdl.ScheduleSlots.AsNoTracking()
+            .Include(s => s.TimetableVersion)
+            .Where(s => s.TeachingAssignmentId == pc.Id &&
+                        s.Status != SlotStatus.CancelledByEvent &&
+                        s.TimetableVersion != null &&
+                        s.TimetableVersion.Status == TimetableStatus.Published &&
+                        (!s.SpecificDate.HasValue || s.SpecificDate.Value.Date >= DateTime.Today))
+            .CountAsync();
+        bool coBuoiHoc = publishedFutureSlots > 0 || await csdl.ScheduleSlots.AnyAsync(s => s.TeachingAssignmentId == pc.Id);
+
         pc.TeacherId = teacherId;
         pc.IsTeacherAssigned = true;
+
+        // K02: Đổi GV trên học phần đã có lịch công bố -> tạo thông báo/nhiệm vụ "Chờ điều chỉnh lịch" cho Phòng QLĐT (không tự sửa lịch công bố).
+        if (publishedFutureSlots > 0 && oldTeacherId != teacherId)
+        {
+            csdl.SystemNotifications.Add(new SystemNotification
+            {
+                Title = $"Chờ điều chỉnh lịch: {pc.ClassGroup?.Code} - {pc.Subject?.ShortCode}",
+                Message = $"Khoa đã đổi giảng viên phân công từ {oldGvName} sang {gv.FullName}. Có {publishedFutureSlots} buổi tương lai trên lịch đã công bố cần Phòng QLĐT lập bản điều chỉnh và duyệt (lịch công bố hiện tại vẫn giữ nguyên).",
+                TargetRole = UserRole.Admin,
+                RequiresConfirmation = true,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
         await csdl.SaveChangesAsync();
         await tx.CommitAsync();
 
         var canhBao = dungChuyenMon ? "" : " (Lưu ý: GV chưa được khai báo chuyên môn chính thức của môn này)";
-        if (coBuoiHoc)
+        if (publishedFutureSlots > 0 && oldTeacherId != teacherId)
+            canhBao += $" (Đã gửi việc 'Chờ điều chỉnh lịch' cho Phòng QLĐT — {publishedFutureSlots} buổi tương lai trên lịch công bố vẫn giữ GV cũ cho đến khi duyệt bản điều chỉnh)";
+        else if (coBuoiHoc)
             canhBao += " (Lưu ý: Học phần đã có buổi học trên TKB, hãy cập nhật/xếp lại để đồng bộ giảng viên trên lịch)";
         return KetQuaXuLy.Ok($"Đã phân công {gv.FullName} dạy {pc.Subject?.ShortCode} lớp {pc.ClassGroup?.Code}.{canhBao}");
     }
@@ -991,6 +1249,31 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
             TongPhanCong = assignments.Count,
             SoPhanCongChuaGv = assignments.Count(a => !a.IsTeacherAssigned || a.TeacherId <= 0)
         };
+
+        // DT03: Chỉ kết luận khả thi khi có đủ dữ liệu kiểm tra (lớp, CTK, phân năm khớp CTK).
+        if (classes.Count == 0)
+        {
+            report.DuDuLieuKiemTra = false;
+            report.DiemNghen.Add("Chưa có lớp học nào trong phạm vi đánh giá.");
+        }
+        if (assignments.Count == 0)
+        {
+            report.DuDuLieuKiemTra = false;
+            report.DiemNghen.Add("Chưa có dữ liệu phân năm (TeachingAssignment) để đánh giá độ khả thi.");
+        }
+        if (plan is not null)
+        {
+            var inputCheck = await KiemTraDauVaoDotAsync(plan.Id);
+            if (inputCheck.SoLopCoCtk < inputCheck.SoLopThamGia ||
+                inputCheck.SoHocPhanThieuPhanNam > 0 ||
+                inputCheck.SoHocPhanThieuTiet > 0 ||
+                inputCheck.SoHocPhanTrungLap > 0)
+            {
+                report.DuDuLieuKiemTra = false;
+                foreach (var w in inputCheck.CanhBao)
+                    if (!report.DiemNghen.Contains(w)) report.DiemNghen.Add(w);
+            }
+        }
 
         int SoTietTrongNgay(DateTime d)
         {
@@ -1245,6 +1528,12 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
             report.KetLuanChung = "KhongKhaThi";
             report.NhanKetLuan = "Không khả thi (Cần điều chỉnh trước khi xếp lịch)";
             report.KhuyenNghi.Add("Giảm tải hoặc tách nhóm/ghép lớp phù hợp sức chứa phòng, hoặc bổ sung giảng viên/cho phép học Thứ Bảy.");
+        }
+        else if (!report.DuDuLieuKiemTra)
+        {
+            report.KetLuanChung = "ThieuDuLieu";
+            report.NhanKetLuan = "Chưa đủ dữ liệu để đánh giá khả thi";
+            report.KhuyenNghi.Add("Bổ sung lớp, chương trình đào tạo và đầy đủ dòng phân năm khớp CTK trước khi đánh giá độ khả thi.");
         }
         else if (coCanhBao)
         {

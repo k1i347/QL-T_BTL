@@ -98,9 +98,9 @@ public class WorkflowPlanController(
 
     [HttpGet("department-progress")]
     [Authorize(Roles = "Admin,LanhDao,Khoa")]
-    public async Task<IActionResult> GetDepartmentProgress([FromQuery] int termId)
+    public async Task<IActionResult> GetDepartmentProgress([FromQuery] int termId, [FromQuery] int? planId = null)
     {
-        var list = await workflowSvc.LayTienDoPhanCongKhoaAsync(termId);
+        var list = await workflowSvc.LayTienDoPhanCongKhoaAsync(termId, planId);
         if (ThongTinNguoiDungHelper.LayVaiTro(User) == UserRole.Khoa)
         {
             var myDept = ThongTinNguoiDungHelper.LayMaKhoa(User);
@@ -109,6 +109,11 @@ public class WorkflowPlanController(
         }
         return Ok(list);
     }
+
+    [HttpGet("department-assignment-locks")]
+    [Authorize(Roles = "Admin,LanhDao,Khoa")]
+    public async Task<IActionResult> GetDepartmentAssignmentLocks([FromQuery] int termId)
+        => Ok(await workflowSvc.LayTrangThaiKhoaPhanCongAsync(termId));
 
     [HttpGet("department-assignments")]
     [Authorize(Roles = "Admin,LanhDao,Khoa")]

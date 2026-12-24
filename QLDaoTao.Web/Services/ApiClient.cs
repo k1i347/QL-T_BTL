@@ -8,6 +8,12 @@ using Microsoft.AspNetCore.Components.Authorization;
 
 namespace BaiTapLon.Services;
 
+public record ApiReadResult<T>(bool ThanhCong, T? DuLieu, string ThongBaoLoi = "", int? StatusCode = null)
+{
+    public static ApiReadResult<T> Ok(T? data, int statusCode = 200) => new(true, data, "", statusCode);
+    public static ApiReadResult<T> Loi(string error, int? statusCode = null) => new(false, default, error, statusCode);
+}
+
 /// <summary>
 /// HTTP Client tập trung của QLDaoTao.Web gọi sang QLDaoTao.Api kèm JWT Bearer token từ phiên đăng nhập.
 /// </summary>
@@ -47,19 +53,44 @@ public class ApiClient(
         return client;
     }
 
+    public async Task<ApiReadResult<T>> TryGetAsync<T>(string path)
+    {
+        try
+        {
+            using var client = await CreateClientAsync();
+            using var resp = await client.GetAsync(path);
+            var statusCode = (int)resp.StatusCode;
+            if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                OnUnauthorized?.Invoke();
+                return ApiReadResult<T>.Loi("Phiên đăng nhập đã hết hạn hoặc không có quyền truy cập.", statusCode);
+            }
+            var text = await resp.Content.ReadAsStringAsync();
+            if (!resp.IsSuccessStatusCode)
+                return ApiReadResult<T>.Loi(ExtractError(text, $"Lỗi HTTP {statusCode}: {resp.ReasonPhrase}"), statusCode);
+            if (string.IsNullOrWhiteSpace(text))
+                return ApiReadResult<T>.Ok(default, statusCode);
+            var data = JsonSerializer.Deserialize<T>(text, JsonOptions);
+            return ApiReadResult<T>.Ok(data, statusCode);
+        }
+        catch (HttpRequestException ex)
+        {
+            return ApiReadResult<T>.Loi($"Mất kết nối tới máy chủ API: {ex.Message}");
+        }
+        catch (TaskCanceledException)
+        {
+            return ApiReadResult<T>.Loi("Yêu cầu quá thời gian chờ phản hồi từ máy chủ API.");
+        }
+        catch (JsonException)
+        {
+            return ApiReadResult<T>.Loi("Dữ liệu phản hồi từ máy chủ API không hợp lệ.");
+        }
+    }
+
     public async Task<T?> GetAsync<T>(string path)
     {
-        using var client = await CreateClientAsync();
-        using var resp = await client.GetAsync(path);
-        if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
-        {
-            OnUnauthorized?.Invoke();
-            return default;
-        }
-        if (!resp.IsSuccessStatusCode) return default;
-        var text = await resp.Content.ReadAsStringAsync();
-        if (string.IsNullOrWhiteSpace(text)) return default;
-        return JsonSerializer.Deserialize<T>(text, JsonOptions);
+        var res = await TryGetAsync<T>(path);
+        return res.ThanhCong ? res.DuLieu : default;
     }
 
     public async Task<TRes?> PostAsync<TReq, TRes>(string path, TReq body)

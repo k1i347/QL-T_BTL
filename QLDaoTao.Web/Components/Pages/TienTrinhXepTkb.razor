@@ -34,6 +34,15 @@
         <RadzenText TextStyle="TextStyle.H6" Text="Danh sách Đợt xếp Thời khóa biểu" Style="margin:0;" />
         <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{_plans.Count} đợt")" />
     </RadzenStack>
+    @if (!string.IsNullOrEmpty(_loiTaiDanhSachDot))
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-2">
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem">
+                <span><b>Chưa tải được danh sách đợt:</b> @_loiTaiDanhSachDot</span>
+                <RadzenButton Text="Thử lại" Icon="refresh" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="TaiDuLieuAsync" />
+            </RadzenStack>
+        </RadzenAlert>
+    }
     <RadzenDataGrid TItem="TimetablePlan" Data="@_plans" Density="Density.Compact" EmptyText="Chưa có đợt xếp TKB nào trong năm học này.">
         <Columns>
             <RadzenDataGridColumn TItem="TimetablePlan" Property="Name" Title="Tên đợt" MinWidth="220px">
@@ -100,7 +109,16 @@
                     <RadzenButton Text="Rà soát lại" Icon="refresh" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Style="white-space:nowrap; flex-shrink:0;" Click="KiemTraDauVaoAsync" />
                 </RadzenStack>
 
-                @if (_inputCheck is not null)
+                @if (!string.IsNullOrEmpty(_loiKiemTraDauVao))
+                {
+                    <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter" class="rz-mb-3">
+                        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem">
+                            <span><b>Chưa xác định đầu vào:</b> @_loiKiemTraDauVao</span>
+                            <RadzenButton Text="Thử lại" Icon="refresh" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="KiemTraDauVaoAsync" />
+                        </RadzenStack>
+                    </RadzenAlert>
+                }
+                else if (_inputCheck is not null)
                 {
                     <RadzenRow Gap="0.5rem" class="rz-mb-3">
                         <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{_inputCheck.SoLopThamGia} lớp tham gia")" Style="width:100%;" /></RadzenColumn>
@@ -109,6 +127,10 @@
                         <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="BadgeStyle.Light" Text="@($"{_inputCheck.SoSuKienNghiChung} nghỉ chung")" Style="width:100%;" /></RadzenColumn>
                         <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="BadgeStyle.Light" Text="@($"{_inputCheck.SoSuKienNghiRieng} nghỉ riêng")" Style="width:100%;" /></RadzenColumn>
                         <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="@(_inputCheck.SoPhanCongChuaGv > 0 ? BadgeStyle.Danger : BadgeStyle.Success)" Text="@($"{_inputCheck.SoPhanCongChuaGv} chưa có GV")" Style="width:100%;" /></RadzenColumn>
+                        @if (_inputCheck.SoHocPhanDuKien > 0)
+                        {
+                            <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="@((_inputCheck.SoHocPhanThieuPhanNam + _inputCheck.SoHocPhanThieuTiet + _inputCheck.SoHocPhanTrungLap) > 0 ? BadgeStyle.Danger : BadgeStyle.Success)" Text="@($"Thiếu {_inputCheck.SoHocPhanThieuPhanNam} · Thiếu tiết {_inputCheck.SoHocPhanThieuTiet} · Trùng {_inputCheck.SoHocPhanTrungLap}")" Style="width:100%;" /></RadzenColumn>
+                        }
                     </RadzenRow>
 
                     @if (_inputCheck.SanSang)
@@ -175,6 +197,12 @@
                             <RadzenButton Text="Cập nhật bước" Icon="update" ButtonStyle="ButtonStyle.Primary" Click="ChuyenBuocAsync" />
                             <RadzenButton Text="@(_selectedPlan.IsTeacherAssignmentLocked ? "Mở khóa phân GV" : "Khóa phân GV")" Icon="@(_selectedPlan.IsTeacherAssignmentLocked ? "lock_open" : "lock")" ButtonStyle="@(_selectedPlan.IsTeacherAssignmentLocked ? ButtonStyle.Light : ButtonStyle.Success)" Click="ToggleKhoaGvAsync" />
                         </RadzenStack>
+                        @if (_selectedPlan.CurrentStep == WorkflowStep.XepThuCong)
+                        {
+                            <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
+                                Sau khi rà soát/chỉnh sửa ở Bước 6, hãy <b>Trình duyệt</b> phương án của đợt tại màn hình Sửa lịch. Khi Lãnh đạo phê duyệt &amp; công bố, đợt sẽ tự động chuyển sang <b>Bước 7</b>.
+                            </RadzenAlert>
+                        }
                     </RadzenStack>
                 }
             </RadzenCard>
@@ -242,6 +270,9 @@
     private TimetablePlan? _selectedPlan;
     private IEnumerable<int> _selectedClassIdsEnum = Enumerable.Empty<int>();
     private KetQuaKiemTraDauVaoDot? _inputCheck;
+    private string _loiKiemTraDauVao = "";
+    private string _loiTaiDanhSachDot = "";
+    private DateTime? _lanTaiDauVaoCuoi;
     private int _targetStep = 1;
     private string _stepReason = "";
     private string _msg = "";
@@ -268,11 +299,21 @@
 
     private async Task TaiDuLieuAsync()
     {
-        _plans = await DichVuTienTrinh.LayDanhSachDotAsync(_termId);
-        _versions = await DichVuQuyTrinh.LayDanhSachPhienBanAsync(_termId);
+        var kqDot = await DichVuTienTrinh.TryLayDanhSachDotAsync(_termId);
+        if (kqDot.ThanhCong)
+        {
+            _loiTaiDanhSachDot = "";
+            _plans = kqDot.DuLieu ?? new();
+        }
+        else
+        {
+            _loiTaiDanhSachDot = kqDot.ThongBaoLoi;
+        }
+        var kqVer = await DichVuQuyTrinh.TryLayDanhSachPhienBanAsync(_termId);
+        if (kqVer.ThanhCong) _versions = kqVer.DuLieu ?? new();
         if (_plans.Count > 0)
             await ChonDotAsync(_plans[0]);
-        else
+        else if (string.IsNullOrEmpty(_loiTaiDanhSachDot))
             TaoMoiForm();
     }
 
@@ -321,7 +362,20 @@
     private async Task KiemTraDauVaoAsync()
     {
         if (_selectedPlan is null || _selectedPlan.Id == 0) return;
-        _inputCheck = await DichVuTienTrinh.KiemTraDauVaoDotAsync(_selectedPlan.Id);
+        var res = await DichVuTienTrinh.TryKiemTraDauVaoDotAsync(_selectedPlan.Id);
+        if (res.ThanhCong && res.DuLieu is not null)
+        {
+            _inputCheck = res.DuLieu;
+            _loiKiemTraDauVao = "";
+            _lanTaiDauVaoCuoi = DateTime.Now;
+        }
+        else
+        {
+            _inputCheck = null;
+            _loiKiemTraDauVao = string.IsNullOrWhiteSpace(res.ThongBaoLoi)
+                ? "Chưa tải được kết quả kiểm tra đầu vào từ máy chủ API."
+                : res.ThongBaoLoi;
+        }
     }
 
     private async Task LuuDotAsync()

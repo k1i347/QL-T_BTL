@@ -127,12 +127,55 @@ public class DichVuDoiLichVaMuonPhong(
             baoCao.DanhSachXungDotCung.Add(new VanDeXungDot("BR-THI", $"Vi phạm khoảng cách tối thiểu {minDays} ngày giữa hai môn thi.", examSlot.Id));
     }
 
+    internal static DateTime TinhThoiDiemBatDau(BoiCanhXepLich ctx, int week, int day, int startPeriod)
+    {
+        var date = HienThiNhanTiengViet.TinhNgayTuTuanVaThu(ctx.NamHoc.StartDate, week, day).Date;
+        var (start, _, _) = CauHinhKhungGio.LayKhungGioTiet(startPeriod, ctx.CauHinhLich.MorningPeriods);
+        return date + start;
+    }
+
+    internal static string? KiemTraThoiDiemDoiLich(
+        ScheduleSlot source,
+        ScheduleSlot? target,
+        int newWeek,
+        int newDay,
+        int newStartPeriod,
+        ScheduleChangeType requestType,
+        BoiCanhXepLich ctx,
+        DateTime nowLocal)
+    {
+        if (source.ExecutionStatus is SlotExecutionStatus.DaDay or SlotExecutionStatus.DayBu)
+            return $"Buổi gốc đã được ghi nhận '{source.ExecutionStatus.ToLabel()}', không thể đổi qua luồng thông thường. Hãy gửi yêu cầu đính chính có lý do.";
+
+        var sourceStart = TinhThoiDiemBatDau(ctx, source.WeekNumber, source.DayOfWeek, source.StartPeriod);
+        if (sourceStart <= nowLocal)
+            return $"Buổi gốc ({sourceStart:HH:mm dd/MM/yyyy}) đã diễn ra hoặc đã qua, không thể tạo/duyệt phiếu đổi lịch hồi tố.";
+
+        if (requestType == ScheduleChangeType.DoiCheoGiaoVien)
+        {
+            if (target is null) return "Không tìm thấy buổi đích để đổi chéo.";
+            if (target.ExecutionStatus is SlotExecutionStatus.DaDay or SlotExecutionStatus.DayBu)
+                return $"Buổi đích đã được ghi nhận '{target.ExecutionStatus.ToLabel()}', không thể đổi chéo.";
+            var targetStart = TinhThoiDiemBatDau(ctx, target.WeekNumber, target.DayOfWeek, target.StartPeriod);
+            if (targetStart <= nowLocal)
+                return $"Buổi đích ({targetStart:HH:mm dd/MM/yyyy}) đã diễn ra hoặc đã qua, không thể đổi chéo hồi tố.";
+        }
+        else
+        {
+            var destStart = TinhThoiDiemBatDau(ctx, newWeek, newDay, newStartPeriod);
+            if (destStart <= nowLocal)
+                return $"Thời điểm đích ({destStart:HH:mm dd/MM/yyyy}) đã ở quá khứ, không thể chuyển lịch về thời điểm đã qua.";
+        }
+        return null;
+    }
+
     public async Task<BaoCaoXungDot> KiemTraTruocDoiLichAsync(
         TaoYeuCauDoiLichDto dto,
         UserRole? role = null,
         int? teacherId = null,
         int? studentClassId = null,
-        int? departmentId = null)
+        int? departmentId = null,
+        DateTime? thoiDiemHienTai = null)
     {
         await using var csdl = await nhaMayDb.CreateDbContextAsync();
         var version = await csdl.TimetableVersions.AsNoTracking().FirstOrDefaultAsync(v => v.Id == dto.TimetableVersionId && v.AcademicTermId == dto.AcademicTermId);
@@ -171,6 +214,7 @@ public class DichVuDoiLichVaMuonPhong(
         if (role == UserRole.GiaoVien && (!teacherId.HasValue || (source.TeacherId != teacherId.Value && source.SecondProctorId != teacherId.Value)))
             return new BaoCaoXungDot { DanhSachXungDotCung = { new VanDeXungDot("SYS", "Giảng viên chỉ được kiểm tra đổi buổi học/thi mình phụ trách.") } };
 
+        var nowLocal = thoiDiemHienTai ?? DateTime.Now;
         if (dto.RequestType == ScheduleChangeType.DoiCheoGiaoVien)
         {
             if (!dto.TargetSlotId.HasValue)
@@ -182,6 +226,9 @@ public class DichVuDoiLichVaMuonPhong(
                 return new BaoCaoXungDot { DanhSachXungDotCung = { new VanDeXungDot("SYS", "Buổi đích phải khác buổi gốc và không bị khóa.") } };
             if (source.IsExam != target.IsExam)
                 return new BaoCaoXungDot { DanhSachXungDotCung = { new VanDeXungDot("SYS", "Không thể đổi chéo giữa buổi học thường và ca thi.") } };
+            var errTimeSwap = KiemTraThoiDiemDoiLich(source, target, target.WeekNumber, target.DayOfWeek, target.StartPeriod, dto.RequestType, ctx, nowLocal);
+            if (errTimeSwap is not null)
+                return new BaoCaoXungDot { DanhSachXungDotCung = { new VanDeXungDot("RETRO", errTimeSwap) } };
             if (role == UserRole.SinhVien && studentClassId.HasValue)
             {
                 var relClasses = await DichVuTienTrinhVaKhaThi.MoRongTapLopLienQuanBacCauAsync(csdl, studentClassId.Value);
@@ -207,6 +254,9 @@ public class DichVuDoiLichVaMuonPhong(
             if ((source.WeekNumber, source.DayOfWeek, source.StartPeriod, source.RoomId) ==
                 (dto.NewWeekNumber, dto.NewDayOfWeek, dto.NewStartPeriod, dto.NewRoomId))
                 return new BaoCaoXungDot { DanhSachXungDotCung = { new VanDeXungDot("SYS", "Vị trí mới phải khác vị trí hiện tại của buổi học/thi.") } };
+            var errTimeMove = KiemTraThoiDiemDoiLich(source, null, dto.NewWeekNumber, dto.NewDayOfWeek, dto.NewStartPeriod, dto.RequestType, ctx, nowLocal);
+            if (errTimeMove is not null)
+                return new BaoCaoXungDot { DanhSachXungDotCung = { new VanDeXungDot("RETRO", errTimeMove) } };
             var occupied = slots.Where(s => s.Id != source.Id).ToList();
             var candidate = DieuChinhLich.Chuyen(source, new DichDen(source.Id, source.Revision, dto.NewWeekNumber, dto.NewDayOfWeek, dto.NewStartPeriod, dto.NewRoomId), ctx);
             var res = rules.KiemTraMotBuoiHoc(candidate, occupied, ctx, candidate.IsMakeup);
@@ -221,7 +271,8 @@ public class DichVuDoiLichVaMuonPhong(
         UserRole role,
         int? userDepartmentId,
         int? teacherId = null,
-        int? studentClassId = null)
+        int? studentClassId = null,
+        DateTime? thoiDiemHienTai = null)
     {
         if (string.IsNullOrWhiteSpace(dto.Reason))
             return KetQuaXuLy.Loi("Vui lòng nhập lý do đề xuất đổi lịch.");
@@ -229,6 +280,10 @@ public class DichVuDoiLichVaMuonPhong(
             return KetQuaXuLy.Loi("Lý do đề xuất đổi lịch tối đa 400 ký tự.");
 
         await using var csdl = await nhaMayDb.CreateDbContextAsync();
+        await using var tx = await csdl.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var lockRes = $"BaiTapLon:DoiLichCa:{dto.SourceSlotId}";
+        await csdl.Database.ExecuteSqlInterpolatedAsync($"DECLARE @r int; EXEC @r=sys.sp_getapplock @Resource={lockRes}, @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=15000; IF @r<0 THROW 51007, N'Ca này đang được xử lý đề xuất đổi lịch.', 1;");
+
         var source = await csdl.ScheduleSlots
             .Include(s => s.ClassGroup)
             .Include(s => s.Teacher)
@@ -249,7 +304,7 @@ public class DichVuDoiLichVaMuonPhong(
         if (role == UserRole.GiaoVien && (!teacherId.HasValue || (source.TeacherId != teacherId.Value && source.SecondProctorId != teacherId.Value)))
             return KetQuaXuLy.Loi("Giảng viên chỉ được đề xuất đổi buổi học/thi mà mình phụ trách.");
 
-        var preview = await KiemTraTruocDoiLichAsync(dto, role, teacherId, studentClassId, userDepartmentId);
+        var preview = await KiemTraTruocDoiLichAsync(dto, role, teacherId, studentClassId, userDepartmentId, thoiDiemHienTai);
         if (preview.CoXungDotCung)
             return KetQuaXuLy.Loi(string.Join(" ", preview.DanhSachXungDotCung.Select(x => x.MoTaChiTiet)));
 
@@ -261,6 +316,47 @@ public class DichVuDoiLichVaMuonPhong(
                 .Include(s => s.ClassGroup)
                 .FirstOrDefaultAsync(s => s.Id == dto.TargetSlotId.Value)
             : null;
+
+        int effWeek = target?.WeekNumber ?? dto.NewWeekNumber;
+        int effDay = target?.DayOfWeek ?? dto.NewDayOfWeek;
+        int effPeriod = target?.StartPeriod ?? dto.NewStartPeriod;
+        int effRoom = target?.RoomId ?? dto.NewRoomId;
+
+        // gv5: Chống tạo trùng phiếu chờ duyệt trên cùng ca gốc.
+        var existingPending = await csdl.ScheduleChangeRequests
+            .Where(r => r.AcademicTermId == dto.AcademicTermId &&
+                        r.SourceSlotId == dto.SourceSlotId &&
+                        r.TrainingDeptStatus == ApprovalStepStatus.Pending)
+            .OrderByDescending(r => r.Id)
+            .ToListAsync();
+
+        var samePending = existingPending.FirstOrDefault(r =>
+            r.RequestType == dto.RequestType &&
+            r.TargetSlotId == dto.TargetSlotId &&
+            r.NewWeekNumber == effWeek &&
+            r.NewDayOfWeek == effDay &&
+            r.NewStartPeriod == effPeriod &&
+            r.NewRoomId == effRoom);
+        if (samePending is not null)
+        {
+            await tx.CommitAsync();
+            return KetQuaXuLy.Ok($"Phiếu #{samePending.Id} với cùng đề nghị đã tồn tại và đang chờ duyệt.");
+        }
+
+        if (existingPending.Count > 0)
+        {
+            if (!dto.ReplaceExisting)
+                return KetQuaXuLy.Loi($"Ca này đang có phiếu chờ duyệt #{existingPending[0].Id}. Vui lòng rút phiếu cũ hoặc chọn thay thế phiếu hiện có.");
+
+            foreach (var oldReq in existingPending)
+            {
+                if (role != UserRole.Admin && oldReq.RequestedByUserId != userId)
+                    return KetQuaXuLy.Loi($"Ca này đang có phiếu chờ duyệt #{oldReq.Id} của người khác, không thể tự thay thế.");
+                oldReq.TrainingDeptStatus = ApprovalStepStatus.Rejected;
+                oldReq.RejectReason = "Đã thay thế bằng đề xuất mới.";
+                oldReq.UpdatedAt = DateTime.UtcNow;
+            }
+        }
 
         int? srcDeptId = source.Teacher?.DepartmentId ?? source.Subject?.DepartmentId ?? source.ClassGroup?.DepartmentId ?? userDepartmentId;
         int? tgtDeptId = target is not null
@@ -281,10 +377,10 @@ public class DichVuDoiLichVaMuonPhong(
             RequestedByUserId = userId,
             SourceDepartmentId = srcDeptId,
             TargetDepartmentId = tgtDeptId,
-            NewWeekNumber = target?.WeekNumber ?? dto.NewWeekNumber,
-            NewDayOfWeek = target?.DayOfWeek ?? dto.NewDayOfWeek,
-            NewStartPeriod = target?.StartPeriod ?? dto.NewStartPeriod,
-            NewRoomId = target?.RoomId ?? dto.NewRoomId,
+            NewWeekNumber = effWeek,
+            NewDayOfWeek = effDay,
+            NewStartPeriod = effPeriod,
+            NewRoomId = effRoom,
             Reason = dto.Reason.Trim(),
             SourceDeptStatus = autoPassCap1 ? ApprovalStepStatus.Approved : ApprovalStepStatus.Pending,
             ApprovedByDeptName = autoPassCap1 && role == UserRole.Khoa ? "Khoa tự đề xuất" : null,
@@ -298,11 +394,12 @@ public class DichVuDoiLichVaMuonPhong(
 
         csdl.ScheduleChangeRequests.Add(req);
         await csdl.SaveChangesAsync();
+        await tx.CommitAsync();
         var loaiNhan = source.IsExam ? "đổi lịch thi" : "đổi lịch học";
         return KetQuaXuLy.Ok($"Đã gửi phiếu đề xuất {loaiNhan} #{req.Id} tới {(autoPassCap1 ? "Phòng QLĐT" : "Khoa và Phòng QLĐT")}.");
     }
 
-    public async Task<KetQuaXuLy> KhoaDuyetDoiLichAsync(int id, bool approved, string? rejectReason, string operatorName, int? departmentScopeId)
+    public async Task<KetQuaXuLy> KhoaDuyetDoiLichAsync(int id, bool approved, string? rejectReason, string operatorName, int? departmentScopeId, DateTime? thoiDiemHienTai = null)
     {
         await using var csdl = await nhaMayDb.CreateDbContextAsync();
         await using var tx = await csdl.Database.BeginTransactionAsync(IsolationLevel.Serializable);
@@ -311,6 +408,26 @@ public class DichVuDoiLichVaMuonPhong(
         if (req is null) return KetQuaXuLy.Loi("Không tìm thấy phiếu đổi lịch.");
         if (req.TrainingDeptStatus != ApprovalStepStatus.Pending)
             return KetQuaXuLy.Loi("Phiếu đã kết thúc xử lý.");
+
+        if (approved)
+        {
+            var srcChk = await csdl.ScheduleSlots.AsNoTracking().FirstOrDefaultAsync(s => s.Id == req.SourceSlotId);
+            var tgtChk = req.TargetSlotId.HasValue ? await csdl.ScheduleSlots.AsNoTracking().FirstOrDefaultAsync(s => s.Id == req.TargetSlotId.Value) : null;
+            if (srcChk is not null)
+            {
+                var ctxChk = await scheduler.XayDungBoiCanhXepLichAsync(req.AcademicTermId);
+                var errExpired = KiemTraThoiDiemDoiLich(srcChk, tgtChk, req.NewWeekNumber, req.NewDayOfWeek, req.NewStartPeriod, req.RequestType, ctxChk, thoiDiemHienTai ?? DateTime.Now);
+                if (errExpired is not null)
+                {
+                    req.TrainingDeptStatus = ApprovalStepStatus.Rejected;
+                    req.RejectReason = $"Hết hiệu lực: {errExpired}";
+                    req.UpdatedAt = DateTime.UtcNow;
+                    await csdl.SaveChangesAsync();
+                    await tx.CommitAsync();
+                    return KetQuaXuLy.Loi(req.RejectReason);
+                }
+            }
+        }
 
         var status = approved ? ApprovalStepStatus.Approved : ApprovalStepStatus.Rejected;
         bool touchedSource = false;
@@ -357,7 +474,7 @@ public class DichVuDoiLichVaMuonPhong(
         return KetQuaXuLy.Ok(approved ? "Khoa đã xác nhận đồng ý đổi lịch." : "Khoa đã từ chối đề xuất đổi lịch.");
     }
 
-    public async Task<KetQuaXuLy> DaoTaoDuyetDoiLichAsync(int id, bool approved, string? rejectReason, int operatorUserId, string operatorName)
+    public async Task<KetQuaXuLy> DaoTaoDuyetDoiLichAsync(int id, bool approved, string? rejectReason, int operatorUserId, string operatorName, DateTime? thoiDiemHienTai = null)
     {
         await using var csdl = await nhaMayDb.CreateDbContextAsync();
         await using var tx = await csdl.Database.BeginTransactionAsync(IsolationLevel.Serializable);
@@ -385,6 +502,24 @@ public class DichVuDoiLichVaMuonPhong(
         if (req.SourceDeptStatus != ApprovalStepStatus.Approved ||
             (req.TargetDeptStatus != ApprovalStepStatus.NotRequired && req.TargetDeptStatus != ApprovalStepStatus.Approved))
             return KetQuaXuLy.Loi("Cần Khoa xác nhận đồng ý trước khi Phòng QLĐT phê duyệt cuối.");
+
+        var srcCheckC2 = await csdl.ScheduleSlots.AsNoTracking().FirstOrDefaultAsync(s => s.Id == req.SourceSlotId);
+        var tgtCheckC2 = req.TargetSlotId.HasValue ? await csdl.ScheduleSlots.AsNoTracking().FirstOrDefaultAsync(s => s.Id == req.TargetSlotId.Value) : null;
+        var ctxCheckC2 = await scheduler.XayDungBoiCanhXepLichAsync(req.AcademicTermId);
+        if (srcCheckC2 is not null)
+        {
+            var errExpiredC2 = KiemTraThoiDiemDoiLich(srcCheckC2, tgtCheckC2, req.NewWeekNumber, req.NewDayOfWeek, req.NewStartPeriod, req.RequestType, ctxCheckC2, thoiDiemHienTai ?? DateTime.Now);
+            if (errExpiredC2 is not null)
+            {
+                req.TrainingDeptStatus = ApprovalStepStatus.Rejected;
+                req.RejectReason = $"Hết hiệu lực: {errExpiredC2}";
+                req.ApprovedByTrainingName = operatorName;
+                req.UpdatedAt = DateTime.UtcNow;
+                await csdl.SaveChangesAsync();
+                await tx.CommitAsync();
+                return KetQuaXuLy.Loi(req.RejectReason);
+            }
+        }
 
         await DieuChinhLich.KhoaNamCongBoAsync(csdl, req.AcademicTermId);
         await DieuChinhLich.KhoaPhienBan(csdl, req.TimetableVersionId);
@@ -461,15 +596,11 @@ public class DichVuDoiLichVaMuonPhong(
             });
             if (s2.ClassGroupId != s1.ClassGroupId)
             {
-                var targetTeacherUserId = await csdl.Users.AsNoTracking()
-                    .Where(u => u.TeacherId == s2.TeacherId && u.IsActive)
-                    .Select(u => (int?)u.Id).FirstOrDefaultAsync();
                 csdl.SystemNotifications.Add(new SystemNotification
                 {
                     Title = s2.IsExam ? "Thông báo đổi chéo lịch thi đã được phê duyệt" : "Thông báo đổi chéo lịch giảng dạy đã được phê duyệt",
-                    Message = $"Phiếu #{req.Id}: buổi học của lớp {ctx.DanhMucLop.GetValueOrDefault(s2.ClassGroupId)?.Code} ({ctx.DanhMucMonHoc.GetValueOrDefault(s2.SubjectId)?.ShortCode}) đã được đổi chéo sang {DieuChinhLich.ViTri(s2, ctx)}.",
+                    Message = $"Phiếu #{req.Id}: buổi học của lớp {ctx.DanhMucLop.GetValueOrDefault(s2.ClassGroupId)?.Code} ({ctx.DanhMucMonHoc.GetValueOrDefault(s2.SubjectId)?.ShortCode}) đã được đổi chéo từ [{old2Label}] → [{DieuChinhLich.ViTri(s2, ctx)}] (Tuần {s2.WeekNumber}).",
                     TargetClassGroupId = s2.ClassGroupId,
-                    TargetUserId = targetTeacherUserId,
                     RequiresConfirmation = true,
                     CreatedAt = DateTime.UtcNow
                 });
@@ -528,15 +659,46 @@ public class DichVuDoiLichVaMuonPhong(
             Timestamp = DateTime.UtcNow
         });
 
+        // gv6: Gửi thông báo đầy đủ cho lớp liên quan, GV chính, CBCT 2, và người lập phiếu (không trùng lặp), ghi rõ cũ -> mới.
+        var notifiedUserIds = new HashSet<int>();
+        string after1Label = DieuChinhLich.ViTri(s1, ctx);
+        string msg1 = $"Phiếu {(s1.IsExam ? "đổi lịch thi" : "đổi lịch học")} #{req.Id} ({ctx.DanhMucLop.GetValueOrDefault(s1.ClassGroupId)?.Code} - {ctx.DanhMucMonHoc.GetValueOrDefault(s1.SubjectId)?.ShortCode}): [{old1Label}] → [{after1Label}] (Tuần {s1.WeekNumber}).";
+
         csdl.SystemNotifications.Add(new SystemNotification
         {
             Title = s1.IsExam ? "Thông báo đổi lịch thi đã được phê duyệt" : "Thông báo đổi lịch giảng dạy đã được phê duyệt",
-            Message = $"Phiếu {(s1.IsExam ? "đổi lịch thi" : "đổi lịch học")} #{req.Id} ({ctx.DanhMucLop.GetValueOrDefault(s1.ClassGroupId)?.Code} - {ctx.DanhMucMonHoc.GetValueOrDefault(s1.SubjectId)?.ShortCode}) đã được Phòng QLĐT duyệt và cập nhật lên TKB.",
+            Message = msg1,
             TargetClassGroupId = s1.ClassGroupId,
-            TargetUserId = req.RequestedByUserId,
             RequiresConfirmation = true,
             CreatedAt = DateTime.UtcNow
         });
+
+        var teacherIdsNotify = new HashSet<int> { s1.TeacherId };
+        if (s1.IsExam && s1.SecondProctorId.HasValue) teacherIdsNotify.Add(s1.SecondProctorId.Value);
+        ScheduleSlot? s2ForNotify = req.RequestType == ScheduleChangeType.DoiCheoGiaoVien && req.TargetSlotId.HasValue
+            ? copiedSlots.GetValueOrDefault(req.TargetSlotId.Value)
+            : null;
+        if (s2ForNotify is not null)
+        {
+            teacherIdsNotify.Add(s2ForNotify.TeacherId);
+            if (s2ForNotify.IsExam && s2ForNotify.SecondProctorId.HasValue) teacherIdsNotify.Add(s2ForNotify.SecondProctorId.Value);
+        }
+
+        var teacherUsers = await csdl.Users.AsNoTracking()
+            .Where(u => u.IsActive && u.TeacherId.HasValue && teacherIdsNotify.Contains(u.TeacherId.Value))
+            .Select(u => u.Id).ToListAsync();
+        foreach (var uid in teacherUsers.Append(req.RequestedByUserId))
+        {
+            if (uid <= 0 || !notifiedUserIds.Add(uid)) continue;
+            csdl.SystemNotifications.Add(new SystemNotification
+            {
+                Title = s1.IsExam ? "Thông báo đổi lịch thi đã được phê duyệt" : "Thông báo đổi lịch giảng dạy đã được phê duyệt",
+                Message = msg1,
+                TargetUserId = uid,
+                RequiresConfirmation = true,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
 
         await DieuChinhLich.CongBoBanDieuChinhDaDuyetAsync(csdl, version, revision, operatorUserId);
         // Ánh xạ các phiếu đổi lịch khác đang chờ từ phiên bản cũ sang phiên bản điều chỉnh mới (nếu slot chưa bị sửa revision)

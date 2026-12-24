@@ -12,11 +12,17 @@ public class DichVuQuyTrinhThoiKhoaBieu(ApiClient api)
         public DateTime CreatedAt { get; set; }
     }
 
+    public Task<ApiReadResult<List<TimetableVersion>>> TryLayDanhSachPhienBanAsync(int maNamHoc)
+        => api.TryGetAsync<List<TimetableVersion>>($"api/timetable/versions?termId={maNamHoc}");
+
     public async Task<List<TimetableVersion>> LayDanhSachPhienBanAsync(int maNamHoc)
         => await api.GetAsync<List<TimetableVersion>>($"api/timetable/versions?termId={maNamHoc}") ?? new();
 
     public Task<TimetableVersion?> LayPhienBanDaCongBoAsync(int maNamHoc)
         => api.GetAsync<TimetableVersion>($"api/timetable/versions/published?termId={maNamHoc}");
+
+    public Task<ApiReadResult<BaoCaoXungDot>> TryKiemTraPhienBanAsync(int maPhienBan)
+        => api.TryGetAsync<BaoCaoXungDot>($"api/timetable/versions/{maPhienBan}/conflicts");
 
     public async Task<BaoCaoXungDot> KiemTraPhienBanAsync(int maPhienBan)
         => await api.GetAsync<BaoCaoXungDot>($"api/timetable/versions/{maPhienBan}/conflicts") ?? new BaoCaoXungDot();

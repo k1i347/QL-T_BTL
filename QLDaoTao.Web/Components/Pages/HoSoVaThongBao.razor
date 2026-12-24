@@ -293,10 +293,16 @@
 
     private static string? LayDuongDanLienQuan(SystemNotification n)
     {
-        var text = $"{n.Title} {n.Message}".ToLowerInvariant();
-        if (text.Contains("lịch thi") || text.Contains("ca thi")) return "/exams";
-        if (text.Contains("đổi lịch") || text.Contains("mượn phòng") || text.Contains("đề xuất")) return "/requests";
-        if (text.Contains("công bố") || text.Contains("học bù") || text.Contains("thời khóa biểu")) return "/lookup";
+        var text = $"{n.Title} {n.Message}";
+        var lower = text.ToLowerInvariant();
+        var weekMatch = System.Text.RegularExpressions.Regex.Match(text, @"Tuần\s+(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var weekQs = weekMatch.Success ? $"?week={weekMatch.Groups[1].Value}" : "";
+        if (lower.Contains("đã được phê duyệt") && (lower.Contains("đổi lịch") || lower.Contains("đổi chéo") || lower.Contains("lịch thi")))
+            return $"/lookup{weekQs}";
+        if (lower.Contains("điều chỉnh lịch") || lower.Contains("học bù") || lower.Contains("dạy bù") || lower.Contains("công bố") || lower.Contains("thời khóa biểu"))
+            return $"/lookup{weekQs}";
+        if (lower.Contains("lịch thi") || lower.Contains("ca thi")) return "/exams";
+        if (lower.Contains("đổi lịch") || lower.Contains("mượn phòng") || lower.Contains("đề xuất")) return "/requests";
         return null;
     }
 }

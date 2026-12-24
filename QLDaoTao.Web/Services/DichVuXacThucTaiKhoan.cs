@@ -78,6 +78,13 @@ public class DichVuXacThucTaiKhoan(ApiClient api, IHttpClientFactory httpFactory
         return (true, string.Empty, dto.User.ToAppUser(), dto.AccessToken);
     }
 
+    public async Task<ApiReadResult<List<AppUser>>> TryLayTatCaTaiKhoanAsync()
+    {
+        var res = await api.TryGetAsync<List<UserDto>>("api/auth/users");
+        if (!res.ThanhCong) return ApiReadResult<List<AppUser>>.Loi(res.ThongBaoLoi, res.StatusCode);
+        return ApiReadResult<List<AppUser>>.Ok(res.DuLieu?.Select(u => u.ToAppUser()).ToList() ?? new(), res.StatusCode ?? 200);
+    }
+
     public async Task<List<AppUser>> LayTatCaTaiKhoanAsync()
         => (await api.GetAsync<List<UserDto>>("api/auth/users"))?.Select(u => u.ToAppUser()).ToList() ?? new();
 
@@ -95,7 +102,8 @@ public class DichVuXacThucTaiKhoan(ApiClient api, IHttpClientFactory httpFactory
             taiKhoanMoi.Role,
             taiKhoanMoi.TeacherId,
             taiKhoanMoi.ClassGroupId,
-            taiKhoanMoi.DepartmentId
+            taiKhoanMoi.DepartmentId,
+            taiKhoanMoi.IsActive
         });
 
     public Task<KetQuaXuLy> CapNhatTaiKhoanAsync(AppUser thongTinCapNhat, string? matKhauMoi = null)

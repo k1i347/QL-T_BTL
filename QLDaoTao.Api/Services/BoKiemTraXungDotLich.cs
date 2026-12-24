@@ -84,6 +84,16 @@ public class BoiCanhXepLich
 /// </summary>
 public class BoKiemTraXungDotLich
 {
+    /// <summary>Kiểm tra buổi học/thi có do giảng viên này phụ trách (GV chính / CBCT 1 hoặc CBCT 2) hay không.</summary>
+    public static bool BuoiThuocGiaoVien(ScheduleSlot s, int teacherId)
+        => s.TeacherId == teacherId || (s.IsExam && s.SecondProctorId == teacherId);
+
+    /// <summary>Xác định nhãn vai trò của giảng viên trong buổi học/thi.</summary>
+    public static string LayVaiTroTrongBuoi(ScheduleSlot s, int teacherId)
+        => s.IsExam
+            ? (s.TeacherId == teacherId ? "CBCT 1" : (s.SecondProctorId == teacherId ? "CBCT 2" : "Thi"))
+            : "Giảng viên";
+
     /// <summary>Kiểm tra một lịch bận giáo viên có trùng với buổi học theo ngày cụ thể (nếu có) hoặc thứ lặp hằng tuần hay không.</summary>
     public static bool KhopLichBan(TeacherUnavailability lb, AcademicTerm namHoc, int soTuan, int thu, int tietBatDau, int soTiet)
     {
