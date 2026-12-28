@@ -87,13 +87,13 @@ public static class HienThiNhanTiengViet
 
     public static string ToLabel(this WorkflowStep buoc) => buoc switch
     {
-        WorkflowStep.KhoiTao => "1. Khởi tạo đợt TKB",
-        WorkflowStep.PhanNam => "2. Phân năm & Ghép/Tách lớp",
-        WorkflowStep.KhoaPhanGiaoVien => "3. Khoa phân công GV",
-        WorkflowStep.DanhGiaKhaThi => "4. Đánh giá Độ khả thi",
+        WorkflowStep.KhoiTao => "1. Tạo đợt",
+        WorkflowStep.PhanNam => "2. Kế hoạch lớp",
+        WorkflowStep.KhoaPhanGiaoVien => "3. Phân công",
+        WorkflowStep.DanhGiaKhaThi => "4. Kiểm tra khả thi",
         WorkflowStep.XepTuDong => "5. Xếp tự động",
-        WorkflowStep.XepThuCong => "6. Xếp thủ công & Sửa lịch",
-        WorkflowStep.HieuChinhCongBo => "7. Hiệu chỉnh & Công bố",
+        WorkflowStep.XepThuCong => "6. Rà soát",
+        WorkflowStep.HieuChinhCongBo => "7. Duyệt và công bố",
         _ => buoc.ToString()
     };
 

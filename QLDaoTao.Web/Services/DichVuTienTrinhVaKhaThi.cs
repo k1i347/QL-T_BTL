@@ -30,8 +30,12 @@ public class DichVuTienTrinhVaKhaThi(ApiClient api)
         => api.PostKetQuaAsync($"api/workflow/plans/{planId}/toggle-teacher-lock", new { Locked = locked, Reason = reason });
 
     // ==================== PHÂN NĂM & GHÉP/TÁCH LỚP ====================
-    public Task<KetQuaXuLy> KeoPhanNamTuCtkAsync(int termId, int? classGroupId = null)
-        => api.PostKetQuaAsync("api/workflow/year-plan/pull-from-ctk", new KeoPhanNamDto(termId, classGroupId));
+    public Task<ApiReadResult<XemTruocKeHoachLop>> XemTruocKeHoachLopAsync(int termId, int? planId)
+        => api.TryGetAsync<XemTruocKeHoachLop>($"api/workflow/year-plan/preview?termId={termId}" +
+            (planId.HasValue ? $"&planId={planId.Value}" : ""));
+
+    public Task<KetQuaXuLy> KeoPhanNamTuCtkAsync(int termId, int? planId)
+        => api.PostKetQuaAsync("api/workflow/year-plan/pull-from-ctk", new KeoPhanNamDto(termId, PlanId: planId, ChiLayDaChot: true));
 
     public Task<KetQuaXuLy> GhepLopHocChungAsync(GhepLopHocChungDto dto)
         => api.PostKetQuaAsync("api/workflow/year-plan/merge-classes", dto);
@@ -58,11 +62,10 @@ public class DichVuTienTrinhVaKhaThi(ApiClient api)
     public async Task<List<TrangThaiKhoaPhanCongDto>> LayTrangThaiKhoaPhanCongAsync(int termId)
         => await api.GetAsync<List<TrangThaiKhoaPhanCongDto>>($"api/workflow/department-assignment-locks?termId={termId}") ?? new();
 
-    public Task<ApiReadResult<List<TeachingAssignment>>> TryLayPhanCongTheoKhoaAsync(int termId, int? departmentId = null)
-        => api.TryGetAsync<List<TeachingAssignment>>(
-            departmentId.HasValue
-                ? $"api/workflow/department-assignments?termId={termId}&departmentId={departmentId.Value}"
-                : $"api/workflow/department-assignments?termId={termId}");
+    public Task<ApiReadResult<List<TeachingAssignment>>> TryLayPhanCongTheoKhoaAsync(int termId, int? departmentId = null, int? planId = null)
+        => api.TryGetAsync<List<TeachingAssignment>>($"api/workflow/department-assignments?termId={termId}" +
+            (departmentId.HasValue ? $"&departmentId={departmentId.Value}" : "") +
+            (planId.HasValue ? $"&planId={planId.Value}" : ""));
 
     public async Task<List<TeachingAssignment>> LayPhanCongTheoKhoaAsync(int termId, int? departmentId = null)
         => await api.GetAsync<List<TeachingAssignment>>(

@@ -332,6 +332,11 @@ public class DichVuXepLichTuDong
             }
         }
         var assignmentsToSchedule = boiCanh.DanhSachPhanCong.Where(a => scope == null || scope.Contains(a.ClassGroupId)).ToList();
+        if (assignmentsToSchedule.Count == 0)
+        {
+            ketQua.DanhSachLyDoThatBai.Add("Phạm vi đã chọn chưa có học phần cần xếp.");
+            return ketQua;
+        }
         var loiDauVao = await _dichVuDaoTao.KiemTraDuLieuDauVaoXepLichAsync(maNamHoc, scope);
         if (loiDauVao.Count > 0)
         {

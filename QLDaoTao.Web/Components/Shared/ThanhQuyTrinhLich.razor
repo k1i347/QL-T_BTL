@@ -1,11 +1,13 @@
 @inject NavigationManager Nav
 @inject AuthenticationStateProvider AuthStateProvider
+@inject DichVuTienTrinhVaKhaThi DichVuTienTrinh
 
-<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.15rem" class="thanh-quy-trinh rz-mb-3">
+<RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem" class="rz-mb-3">
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.15rem" Wrap="FlexWrap.Wrap" class="thanh-quy-trinh">
         @foreach (var buoc in CacBuoc)
         {
             var laHienTai = BuocHienTai == buoc.So;
-            var daQua = BuocHienTai > buoc.So;
+            var daQua = EffectiveBuocTienDo > buoc.So;
             var coQuyen = CoQuyenTruyCap(buoc.Roles);
             var label = buoc.So == 7 && SoPhongCanDoi > 0 ? $"{buoc.So}. {buoc.Ten} ({SoPhongCanDoi})" : $"{buoc.So}. {buoc.Ten}";
             <RadzenButton Text="@label"
@@ -15,30 +17,50 @@
                           Size="ButtonSize.ExtraSmall"
                           Disabled="@(!coQuyen)"
                           title="@(coQuyen ? buoc.Ten : "Chỉ dành cho Phòng QLĐT (Admin)")"
-                          Click="@(() => Nav.NavigateTo(buoc.Href))" />
+                          Click="@(() => Nav.NavigateTo(TaoDuongDan(buoc.Href, TermId, PlanId)))" />
             @if (buoc.So < 7)
             {
                 <RadzenIcon Icon="chevron_right" Style="color:var(--rz-text-tertiary-color); font-size:14px;" />
             }
         }
+    </RadzenStack>
+    @if (!string.IsNullOrWhiteSpace(EffectivePlanName))
+    {
+        <RadzenBadge BadgeStyle="BadgeStyle.Info" Shade="Shade.Lighter" IsPill="true" Text="@($"Đợt: {EffectivePlanName}")" />
+    }
 </RadzenStack>
 
 @code {
     [Parameter] public int BuocHienTai { get; set; } = 1;
+    [Parameter] public int TermId { get; set; }
+    [Parameter] public int? PlanId { get; set; }
+    [Parameter] public string? PlanName { get; set; }
+    [Parameter] public int BuocTienDo { get; set; }
+
+    public static string TaoDuongDan(string path, int termId, int? planId)
+        => termId <= 0 ? path : $"{path}?termId={termId}" + (planId > 0 ? $"&planId={planId}" : "");
+
     [Parameter] public int SoPhongCanDoi { get; set; }
     [CascadingParameter] private Task<AuthenticationState>? AuthStateTask { get; set; }
 
     private UserRole _role = UserRole.Admin;
+    private int _loadedTermId;
+    private int? _loadedPlanId;
+    private string? _resolvedPlanName;
+    private int _resolvedBuocTienDo;
+
+    private string? EffectivePlanName => !string.IsNullOrWhiteSpace(PlanName) ? PlanName : _resolvedPlanName;
+    private int EffectiveBuocTienDo => BuocTienDo > 0 ? BuocTienDo : _resolvedBuocTienDo;
 
     private static readonly (int So, string Ten, string Href, string Icon, UserRole[] Roles)[] CacBuoc =
     {
-        (1, "Khởi tạo đợt TKB", "/workflow", "flag", new[] { UserRole.Admin, UserRole.LanhDao, UserRole.Khoa }),
-        (2, "Phân năm & Ghép/Tách", "/year-plan", "call_split", new[] { UserRole.Admin }),
-        (3, "Khoa phân GV", "/department-assign", "group_add", new[] { UserRole.Admin, UserRole.LanhDao, UserRole.Khoa }),
-        (4, "Độ khả thi", "/feasibility", "analytics", new[] { UserRole.Admin, UserRole.LanhDao, UserRole.Khoa }),
+        (1, "Tạo đợt", "/workflow", "flag", new[] { UserRole.Admin, UserRole.LanhDao, UserRole.Khoa }),
+        (2, "Kế hoạch lớp", "/year-plan", "call_split", new[] { UserRole.Admin }),
+        (3, "Phân công", "/department-assign", "group_add", new[] { UserRole.Admin, UserRole.LanhDao, UserRole.Khoa }),
+        (4, "Kiểm tra khả thi", "/feasibility", "analytics", new[] { UserRole.Admin, UserRole.LanhDao, UserRole.Khoa }),
         (5, "Xếp tự động", "/scheduler", "auto_awesome", new[] { UserRole.Admin }),
-        (6, "Xếp thủ công & Sửa lịch", "/timetable-manage", "edit_calendar", new[] { UserRole.Admin }),
-        (7, "Hiệu chỉnh & Công bố", "/reports", "verified_user", new[] { UserRole.Admin, UserRole.LanhDao })
+        (6, "Rà soát", "/timetable-manage", "edit_calendar", new[] { UserRole.Admin }),
+        (7, "Duyệt và công bố", "/approvals", "verified_user", new[] { UserRole.Admin, UserRole.LanhDao })
     };
 
     private bool CoQuyenTruyCap(UserRole[] allowed) => allowed.Contains(_role);
@@ -47,5 +69,34 @@
     {
         var st = AuthStateTask is not null ? await AuthStateTask : await AuthStateProvider.GetAuthenticationStateAsync();
         _role = ThongTinNguoiDungHelper.LayVaiTro(st.User);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (PlanId is not > 0 || TermId <= 0)
+        {
+            _loadedTermId = 0;
+            _loadedPlanId = null;
+            _resolvedPlanName = null;
+            _resolvedBuocTienDo = 0;
+            return;
+        }
+        if (!string.IsNullOrWhiteSpace(PlanName) && BuocTienDo > 0) return;
+        if (_loadedTermId == TermId && _loadedPlanId == PlanId) return;
+
+        _loadedTermId = TermId;
+        _loadedPlanId = PlanId;
+        try
+        {
+            var res = await DichVuTienTrinh.TryLayDanhSachDotAsync(TermId);
+            var plan = res.ThanhCong ? res.DuLieu?.FirstOrDefault(p => p.Id == PlanId.Value) : null;
+            _resolvedPlanName = plan?.Name;
+            _resolvedBuocTienDo = plan is not null ? (int)plan.CurrentStep : 0;
+        }
+        catch
+        {
+            _resolvedPlanName = null;
+            _resolvedBuocTienDo = 0;
+        }
     }
 }

@@ -5,12 +5,13 @@
 @inject DieuChinhLich DichVuDieuChinh
 @inject DichVuTienTrinhVaKhaThi DichVuTienTrinh
 @inject DialogService Dialogs
+@inject NavigationManager Nav
 @inject NotificationService ThongBaoRadzen
 
 <PageTitle>Quản lý đào tạo</PageTitle>
 
 <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
-    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="@(_tabKey == "programs" && _laCanBoQuanLy ? "Chương trình đào tạo" : "Quản lý đào tạo")" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
+    <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="@(_tabKey == "programs" && _laCanBoQuanLy ? "Chương trình năm" : "Quản lý đào tạo")" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
     <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.45rem" Wrap="FlexWrap.Wrap">
         <RadzenDropDown TValue="int" Data="@_danhSachNamHoc" ValueProperty="Id" TextProperty="AcademicYear" @bind-Value="_maNamHocDangChon" Change="@(_ => TaiDuLieuNamHocAsync())" Style="width:195px;">
             <Template Context="namHoc">@namHoc.AcademicYear - @namHoc.Name</Template>
@@ -32,7 +33,7 @@
     <Tabs>
         @if (_laCanBoQuanLy)
         {
-            <RadzenTabsItem Text="Chương trình đào tạo" />
+            <RadzenTabsItem Text="Chương trình năm" />
             <RadzenTabsItem Text="Phân công & Sức chứa" />
             <RadzenTabsItem Text="Lịch nghỉ & Sự kiện" />
         }
@@ -65,7 +66,12 @@
                         <span>· <b>@_chuongTrinhDangChon.Items.Count</b> môn · <b>@_chuongTrinhDangChon.Items.Sum(i => i.Credits)</b> TC · <b>@_chuongTrinhDangChon.Items.Sum(i => i.PlannedTotalPeriods)</b> tiết</span>
                         <span>· Dùng cho @CacLopCungChuongTrinh.Count lớp: <b>@(CacLopCungChuongTrinh.Count > 0 ? string.Join(", ", CacLopCungChuongTrinh.Select(l => l.Code)) : "Chưa có lớp")</b></span>
                     </RadzenStack>
-                    <RadzenButton Text="@(_chuongTrinhDangChon.IsLocked ? "Mở chốt CTK" : "Chốt khóa CTK")" Icon="@(_chuongTrinhDangChon.IsLocked ? "lock_open" : "lock")" Size="ButtonSize.Small" ButtonStyle="@(_chuongTrinhDangChon.IsLocked ? ButtonStyle.Light : ButtonStyle.Primary)" Click="ChuyenTrangThaiChotCtkAsync" />
+                    @if (_chuongTrinhDangChon.IsLocked && _chuongTrinhDangChon.IsActive)
+                    {
+                        <RadzenButton Text="Mở hoặc tạo đợt" Icon="arrow_forward" ButtonStyle="ButtonStyle.Primary"
+                                      Click="MoDotChoChuongTrinh" />
+                    }
+                    <RadzenButton Text="@(_chuongTrinhDangChon.IsLocked ? "Mở chốt" : "Chốt chương trình năm")" Icon="@(_chuongTrinhDangChon.IsLocked ? "lock_open" : "lock")" Size="ButtonSize.Small" ButtonStyle="@(_chuongTrinhDangChon.IsLocked ? ButtonStyle.Light : ButtonStyle.Primary)" Click="ChuyenTrangThaiChotCtkAsync" />
                 </RadzenStack>
             </RadzenAlert>
 
@@ -437,6 +443,12 @@ else if (_tabKey == "expertise" && _laCanBoQuanLy)
     {
         var ok = await Dialogs.Confirm($"Xóa '{label}'?", "Xác nhận xóa", new ConfirmOptions { OkButtonText = "Xóa", CancelButtonText = "Hủy" });
         if (ok == true) await ThucHienAsync(action());
+    }
+
+    private void MoDotChoChuongTrinh()
+    {
+        if (_chuongTrinhDangChon is not { IsLocked: true, IsActive: true } ct) return;
+        Nav.NavigateTo($"/workflow?termId={_maNamHocDangChon}&majorCode={Uri.EscapeDataString(ct.MajorCode)}&cohortName={Uri.EscapeDataString(ct.CohortName)}");
     }
 
     private Task ChuyenTrangThaiChotCtkAsync() => _chuongTrinhDangChon is null ? Task.CompletedTask : ThucHienAsync(DichVuTienTrinh.ChotHoacMoChotCtkAsync(_chuongTrinhDangChon.Id, !_chuongTrinhDangChon.IsLocked));

@@ -16,7 +16,7 @@
     </RadzenStack>
 </RadzenStack>
 
-<ThanhQuyTrinhLich BuocHienTai="4" />
+<ThanhQuyTrinhLich BuocHienTai="4" TermId="_termId" PlanId="_planId" PlanName="@_plans.FirstOrDefault(p => p.Id == _planId)?.Name" BuocTienDo="@((int?)_plans.FirstOrDefault(p => p.Id == _planId)?.CurrentStep ?? 0)" />
 
 @if (!string.IsNullOrEmpty(_loiTai))
 {
@@ -158,6 +158,8 @@
 }
 
 @code {
+    [SupplyParameterFromQuery(Name = "termId")] public int? QueryTermId { get; set; }
+    [SupplyParameterFromQuery(Name = "planId")] public int? QueryPlanId { get; set; }
     private int _termId;
     private int? _planId;
     private List<AcademicTerm> _terms = new();
@@ -169,10 +171,11 @@
     protected override async Task OnInitializedAsync()
     {
         _terms = await DichVuDanhMuc.LayDanhSachNamHocAsync();
-        var cur = _terms.FirstOrDefault(t => t.IsCurrent) ?? _terms.FirstOrDefault();
+        var cur = DichVuQuanLyDanhMuc.ChonNamHoc(_terms, QueryTermId);
         if (cur is not null)
         {
             _termId = cur.Id;
+            _planId = QueryPlanId;
             _plans = await DichVuTienTrinh.LayDanhSachDotAsync(_termId);
             await DanhGiaAsync();
         }

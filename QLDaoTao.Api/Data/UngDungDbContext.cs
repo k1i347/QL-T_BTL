@@ -25,6 +25,7 @@ public class UngDungDbContext : DbContext
     // Nhóm D2: Đào tạo & Ràng buộc
     public DbSet<TrainingProgram> TrainingPrograms => Set<TrainingProgram>();
     public DbSet<CurriculumItem> CurriculumItems => Set<CurriculumItem>();
+    public DbSet<MonChuongTrinhKhung> MonChuongTrinhKhung => Set<MonChuongTrinhKhung>();
     public DbSet<TeachingAssignment> TeachingAssignments => Set<TeachingAssignment>();
     public DbSet<TeacherUnavailability> TeacherUnavailabilities => Set<TeacherUnavailability>();
     public DbSet<AnnualCalendarEvent> AnnualCalendarEvents => Set<AnnualCalendarEvent>();
@@ -61,6 +62,11 @@ public class UngDungDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder boXayDungMoHinh)
     {
         base.OnModelCreating(boXayDungMoHinh);
+
+        boXayDungMoHinh.Entity<MonChuongTrinhKhung>().HasIndex(x =>
+            new { x.MajorCode, x.CohortName, x.SemesterNumber, x.SubjectId }).IsUnique();
+        boXayDungMoHinh.Entity<MonChuongTrinhKhung>().HasOne<Subject>().WithMany()
+            .HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
 
         boXayDungMoHinh.Entity<ScheduleSlot>().Property(x => x.Revision).HasDefaultValue(0);
         boXayDungMoHinh.Entity<ScheduleSlot>().Property(x => x.IsLocked).HasDefaultValue(false);

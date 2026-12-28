@@ -1175,6 +1175,10 @@ public static class BoKiemThuTuDongAT
             {
                 AcademicTermId = namHoc.Id, Name = "AT40 workflow",
                 CurrentStep = WorkflowStep.HieuChinhCongBo, IsTeacherAssignmentLocked = true,
+                Semester1Start = namHoc.StartDate, Semester1End = namHoc.StartDate.AddDays(90),
+                Exam1Start = namHoc.StartDate.AddDays(91), Exam1End = namHoc.StartDate.AddDays(100),
+                Semester2Start = namHoc.StartDate.AddDays(101), Semester2End = namHoc.StartDate.AddDays(200),
+                Exam2Start = namHoc.StartDate.AddDays(201), Exam2End = namHoc.StartDate.AddDays(210),
                 ClassIdsJson = System.Text.Json.JsonSerializer.Serialize(new[] { maLop1 })
             });
             var workflowPlan = (await dichVuTienTrinh.LayDanhSachDotAsync(namHoc.Id)).FirstOrDefault(p => p.Name == "AT40 workflow");

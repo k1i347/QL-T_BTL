@@ -1,0 +1,213 @@
+@page "/curriculum-framework"
+@attribute [Authorize(Roles = "Admin")]
+@inject ApiClient Api
+@inject DichVuQuanLyDanhMuc DanhMuc
+@inject DialogService Dialogs
+@inject NavigationManager Nav
+
+<PageTitle>Chương trình khung (4 năm)</PageTitle>
+
+<RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Chương trình khung (4 năm)" />
+<RadzenStack Orientation="Orientation.Horizontal" Wrap="FlexWrap.Wrap" AlignItems="AlignItems.End" class="rz-mb-3">
+    <RadzenFormField Text="Ngành và khóa">
+        <RadzenDropDown TValue="string" Data="@_groups" TextProperty="Label" ValueProperty="Key"
+                        @bind-Value="_groupKey" Disabled="@_busy" Change="@(_ => LoadAsync())" />
+    </RadzenFormField>
+    <RadzenButton Text="Thêm môn" Icon="add" Click="@(() => EditAsync(null))" Disabled="@(_busy || Group is null)" />
+</RadzenStack>
+
+@if (_message.Length > 0)
+{
+    <RadzenAlert AlertStyle="@(_success ? AlertStyle.Success : AlertStyle.Danger)">@_message</RadzenAlert>
+}
+
+<RadzenDataGrid TItem="MonChuongTrinhKhung" Data="@_rows" AllowPaging="true" PageSize="16" EmptyText="Chưa có môn trong khung.">
+    <Columns>
+        <RadzenDataGridColumn TItem="MonChuongTrinhKhung" Property="SemesterNumber" Title="Học kỳ nguồn" />
+        <RadzenDataGridColumn TItem="MonChuongTrinhKhung" Title="Môn"><Template Context="row">@SubjectLabel(row.SubjectId)</Template></RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="MonChuongTrinhKhung" Property="TotalPeriods" Title="Tổng tiết" />
+        <RadzenDataGridColumn TItem="MonChuongTrinhKhung" Property="PeriodsPerWeek" Title="Tiết mỗi tuần" />
+        <RadzenDataGridColumn TItem="MonChuongTrinhKhung" Title="Loại phòng"><Template Context="row">@row.RoomType.ToLabel()</Template></RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="MonChuongTrinhKhung" Title="Thao tác">
+            <Template Context="row">
+                <RadzenButton Text="Sửa" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Disabled="@_busy" Click="@(() => EditAsync(row))" />
+                <RadzenButton Text="Xóa" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Disabled="@_busy" Click="@(() => DeleteAsync(row))" />
+            </Template>
+        </RadzenDataGridColumn>
+    </Columns>
+</RadzenDataGrid>
+
+<RadzenCard class="rz-mt-4">
+    <RadzenText TextStyle="TextStyle.H6" TagName="TagName.H2" Text="Chương trình năm" />
+    <RadzenText>Chương trình năm lấy hai học kỳ trong khung theo năm nhập học của khóa.</RadzenText>
+    <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.End" Wrap="FlexWrap.Wrap">
+        <RadzenFormField Text="Năm học">
+            <RadzenDropDown TValue="int" Data="@_terms" TextProperty="AcademicYear" ValueProperty="Id"
+                            @bind-Value="_termId" Change="@(_ => ClearPreview())" Disabled="@_busy" />
+        </RadzenFormField>
+        <RadzenButton Text="Xem trước" Icon="preview" Disabled="@(_busy || Group is null || _termId <= 0)" Click="PreviewAsync" />
+        <RadzenButton Text="Mở chương trình năm" ButtonStyle="ButtonStyle.Light" Disabled="@(_termId <= 0)"
+                      Click='() => Nav.NavigateTo($"/training?tab=programs&termId={_termId}")' />
+    </RadzenStack>
+    @if (_annual is { } preview)
+    {
+        @if (preview.FirstSemester > 0)
+        {
+            <RadzenText class="rz-mt-3">Khóa nhập học @preview.IntakeYear · Học kỳ nguồn @preview.FirstSemester và @(preview.FirstSemester + 1) · @preview.Items.Sum(x => x.TotalPeriods) tiết</RadzenText>
+            <RadzenText>Lớp áp dụng: @string.Join(", ", preview.ClassCodes)</RadzenText>
+            <RadzenDataGrid TItem="DongChuongTrinhNam" Data="@preview.Items" EmptyText="Không có môn trong hai học kỳ nguồn.">
+                <Columns>
+                    <RadzenDataGridColumn TItem="DongChuongTrinhNam" Property="SubjectName" Title="Môn" />
+                    <RadzenDataGridColumn TItem="DongChuongTrinhNam" Property="SemesterNumber" Title="Kỳ nguồn" />
+                    <RadzenDataGridColumn TItem="DongChuongTrinhNam" Title="Kỳ trong năm"><Template Context="row">HK@(row.SemesterNumber - preview.FirstSemester + 1)</Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="DongChuongTrinhNam" Property="TotalPeriods" Title="Tổng tiết" />
+                    <RadzenDataGridColumn TItem="DongChuongTrinhNam" Property="PeriodsPerWeek" Title="Tiết mỗi tuần" />
+                    <RadzenDataGridColumn TItem="DongChuongTrinhNam" Title="Loại phòng"><Template Context="row">@row.RoomType.ToLabel()</Template></RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        }
+        @if (preview.Error is { } error)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Warning" class="rz-mt-2">@error</RadzenAlert>
+        }
+        else
+        {
+            <RadzenButton Text="Chốt chương trình năm" Icon="lock" class="rz-mt-2" Click="ConfirmAsync" IsBusy="@_busy" />
+        }
+    }
+    @if (_confirmed)
+    {
+        <RadzenButton Text="Mở hoặc tạo đợt" Icon="arrow_forward" class="rz-mt-2"
+                      Click='() => Nav.NavigateTo($"/workflow?termId={_termId}&majorCode={Uri.EscapeDataString(Group!.Major)}&cohortName={Uri.EscapeDataString(Group.Cohort)}")' />
+    }
+</RadzenCard>
+
+@code {
+    [SupplyParameterFromQuery(Name = "termId")] public int? QueryTermId { get; set; }
+    private record GroupOption(string Key, string Major, string Cohort)
+    {
+        public string Label => $"{Major} · {Cohort}";
+    }
+    private List<GroupOption> _groups = new();
+    private List<AcademicTerm> _terms = new();
+    private List<Subject> _subjects = new();
+    private List<MonChuongTrinhKhung> _rows = new();
+    private string _groupKey = "", _message = "";
+    private int _termId;
+    private bool _busy, _success, _confirmed;
+    private XemTruocChuongTrinhNam? _annual;
+    private GroupOption? Group => _groups.FirstOrDefault(g => g.Key == _groupKey);
+    private static readonly RoomType[] RoomTypes = Enum.GetValues<RoomType>();
+    private const string Endpoint = "api/curriculum-framework";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _terms = await DanhMuc.LayDanhSachNamHocAsync();
+        _termId = DichVuQuanLyDanhMuc.ChonNamHoc(_terms, QueryTermId)?.Id ?? 0;
+        _subjects = await DanhMuc.LayDanhSachMonHocAsync();
+        _groups = (await DanhMuc.LayDanhSachLopHocAsync())
+            .Where(c => c.ClassType == ClassType.Thuong && c.MajorCode.Length > 0 && c.CohortName.Length > 0)
+            .Select(c => new GroupOption($"{c.MajorCode}/{c.CohortName}", c.MajorCode, c.CohortName))
+            .Distinct().OrderBy(c => c.Major).ThenBy(c => c.Cohort).ToList();
+        _groupKey = _groups.FirstOrDefault()?.Key ?? "";
+        await LoadAsync();
+    }
+
+    private void ClearPreview()
+    {
+        _annual = null;
+        _confirmed = false;
+    }
+
+    private static string Scope(GroupOption group)
+        => $"majorCode={Uri.EscapeDataString(group.Major)}&cohortName={Uri.EscapeDataString(group.Cohort)}";
+
+    private string SubjectLabel(int id) => _subjects.FirstOrDefault(x => x.Id == id)?.Name ?? id.ToString();
+
+    private async Task LoadAsync()
+    {
+        ClearPreview();
+        if (Group is not { } group) return;
+        var response = await Api.TryGetAsync<List<MonChuongTrinhKhung>>($"{Endpoint}?{Scope(group)}");
+        _rows = response.DuLieu ?? new();
+        if (!response.ThanhCong) SetMessage(KetQuaXuLy.Loi(response.ThongBaoLoi));
+    }
+
+    private async Task EditAsync(MonChuongTrinhKhung? original)
+    {
+        if (Group is not { } group) return;
+        var row = new MonChuongTrinhKhung
+        {
+            Id = original?.Id ?? 0, MajorCode = group.Major, CohortName = group.Cohort,
+            SubjectId = original?.SubjectId ?? _subjects.FirstOrDefault()?.Id ?? 0,
+            SemesterNumber = original?.SemesterNumber ?? 1, RoomType = original?.RoomType ?? RoomType.LyThuyet,
+            TotalPeriods = original?.TotalPeriods ?? 45, PeriodsPerWeek = original?.PeriodsPerWeek ?? 4
+        };
+        _busy = true;
+        try
+        {
+            var save = await Dialogs.OpenAsync(original is null ? "Thêm môn vào khung" : "Sửa môn trong khung", ds =>
+                @<RadzenStack Gap="0.75rem">
+                    <RadzenFormField Text="Môn học"><RadzenDropDown TValue="int" Data="@_subjects" TextProperty="Name" ValueProperty="Id" AllowFiltering="true" @bind-Value="row.SubjectId" /></RadzenFormField>
+                    <RadzenFormField Text="Học kỳ nguồn"><RadzenNumeric TValue="int" Min="1" Max="8" @bind-Value="row.SemesterNumber" /></RadzenFormField>
+                    <RadzenFormField Text="Tổng tiết"><RadzenNumeric TValue="int" Min="1" @bind-Value="row.TotalPeriods" /></RadzenFormField>
+                    <RadzenFormField Text="Tiết mỗi tuần"><RadzenNumeric TValue="int" Min="1" Max="48" @bind-Value="row.PeriodsPerWeek" /></RadzenFormField>
+                    <RadzenFormField Text="Loại phòng">
+                        <RadzenDropDown TValue="RoomType" Data="@RoomTypes" @bind-Value="row.RoomType">
+                            <Template Context="room">@(((RoomType)room).ToLabel())</Template>
+                        </RadzenDropDown>
+                    </RadzenFormField>
+                    <RadzenButton Text="Lưu vào khung" Click="@(() => ds.Close(true))" />
+                </RadzenStack>);
+            if (save is not true) return;
+            SetMessage(await Api.PostKetQuaAsync(Endpoint, row));
+            if (_success) await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAsync(MonChuongTrinhKhung row)
+    {
+        _busy = true;
+        try
+        {
+            if (await Dialogs.Confirm($"Xóa {SubjectLabel(row.SubjectId)} khỏi học kỳ {row.SemesterNumber}?", "Xóa môn trong khung",
+                new ConfirmOptions { OkButtonText = "Xóa", CancelButtonText = "Hủy" }) != true) return;
+            SetMessage(await Api.DeleteKetQuaAsync($"{Endpoint}/{row.Id}"));
+            if (_success) await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task PreviewAsync()
+    {
+        if (Group is not { } group) return;
+        ClearPreview();
+        _message = "";
+        _busy = true;
+        try
+        {
+            var res = await Api.TryGetAsync<XemTruocChuongTrinhNam>(
+                $"{Endpoint}/annual-preview?{Scope(group)}&termId={_termId}");
+            _annual = res.DuLieu;
+            if (!res.ThanhCong) SetMessage(KetQuaXuLy.Loi(res.ThongBaoLoi));
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (_annual is not { Error: null } annual || Group is not { } group) return;
+        _busy = true;
+        try
+        {
+            SetMessage(await Api.PostKetQuaAsync($"{Endpoint}/annual-confirm",
+                new ChotChuongTrinhNamDto(_termId, group.Major, group.Cohort, annual.FirstSemester, annual.Items)));
+            _confirmed = _success;
+            if (_success) _annual = null;
+        }
+        finally { _busy = false; }
+    }
+
+    private void SetMessage(KetQuaXuLy result) => (_success, _message) = (result.ThanhCong, result.ThongBao);
+}

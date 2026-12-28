@@ -28,7 +28,7 @@
     </RadzenAlert>
 }
 
-<ThanhQuyTrinhLich BuocHienTai="3" />
+<ThanhQuyTrinhLich BuocHienTai="3" TermId="_termId" PlanId="_planId" PlanName="@_plans.FirstOrDefault(p => p.Id == _planId)?.Name" BuocTienDo="@((int?)_plans.FirstOrDefault(p => p.Id == _planId)?.CurrentStep ?? 0)" />
 
 <RadzenRow Gap="0.6rem" class="rz-mb-3">
     @foreach (var d in _progressList)
@@ -205,6 +205,8 @@
     private UserRole _role;
     private int? _myDeptId;
     private bool _canEdit;
+    [SupplyParameterFromQuery(Name = "termId")] public int? QueryTermId { get; set; }
+    [SupplyParameterFromQuery(Name = "planId")] public int? QueryPlanId { get; set; }
     private int _termId;
     private int? _planId;
     private int _selectedDeptId;
@@ -268,10 +270,11 @@
         _terms = await DichVuDanhMuc.LayDanhSachNamHocAsync();
         _departments = await DichVuDanhMuc.LayDanhSachKhoaAsync();
         _teachers = await DichVuDanhMuc.LayDanhSachGiaoVienAsync();
-        var cur = _terms.FirstOrDefault(t => t.IsCurrent) ?? _terms.FirstOrDefault();
+        var cur = DichVuQuanLyDanhMuc.ChonNamHoc(_terms, QueryTermId);
         if (cur is not null)
         {
             _termId = cur.Id;
+            _planId = QueryPlanId;
             await TaiDuLieuAsync();
         }
     }
@@ -290,7 +293,7 @@
         if (rProg.ThanhCong) _progressList = rProg.DuLieu ?? new();
 
         int? deptParam = _role == UserRole.Khoa ? _myDeptId : (_selectedDeptId > 0 ? _selectedDeptId : null);
-        var rAssign = await DichVuTienTrinh.TryLayPhanCongTheoKhoaAsync(_termId, deptParam);
+        var rAssign = await DichVuTienTrinh.TryLayPhanCongTheoKhoaAsync(_termId, deptParam, _planId);
         if (rAssign.ThanhCong)
         {
             _loiTaiBang = "";
@@ -302,6 +305,7 @@
         }
         else
         {
+            _assignments = new();
             _loiTaiBang = string.IsNullOrWhiteSpace(rAssign.ThongBaoLoi) ? "Không kết nối được tới API phân công." : rAssign.ThongBaoLoi;
         }
         var lockRows = await DichVuTienTrinh.LayTrangThaiKhoaPhanCongAsync(_termId);

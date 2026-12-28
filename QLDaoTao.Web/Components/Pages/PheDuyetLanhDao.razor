@@ -29,6 +29,8 @@
     <RadzenAlert AlertStyle="@(_thaoTacThanhCong ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => _thongBaoTrangThai = string.Empty" Shade="Shade.Lighter" class="rz-mb-3">@_thongBaoTrangThai</RadzenAlert>
 }
 
+<ThanhQuyTrinhLich BuocHienTai="7" TermId="_maNamHocDangChon" PlanId="QueryPlanId" />
+
 <RadzenRow Gap="0.65rem" class="rz-mb-3">
     <RadzenColumn Size="6" SizeMD="2"><RadzenCard Variant="Variant.Outlined" Style="padding:0.75rem;"><RadzenText TextStyle="TextStyle.Caption" Text="TKB chờ duyệt" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" Style="margin:0; font-weight:800;">@(_loiTaiPhienBan is not null && _danhSachPhienBan.Count == 0 ? "—" : _soTkbChoDuyet.ToString())</RadzenText>@if (_loiTaiPhienBan is not null){<RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-danger); margin:0;">Chưa tải được</RadzenText>}</RadzenCard></RadzenColumn>
     <RadzenColumn Size="6" SizeMD="2"><RadzenCard Variant="Variant.Outlined" Style="padding:0.75rem;"><RadzenText TextStyle="TextStyle.Caption" Text="Nghỉ trường" Style="margin:0;" /><RadzenText TextStyle="TextStyle.H4" Style="margin:0; font-weight:800;">@(_loiTaiSuKienNam is not null && _danhSachSuKienNam.Count == 0 ? "—" : _danhSachSuKienNam.Count(x => !x.IsApproved).ToString())</RadzenText>@if (_loiTaiSuKienNam is not null){<RadzenText TextStyle="TextStyle.Caption" Style="color:var(--rz-danger); margin:0;">Chưa tải được</RadzenText>}</RadzenCard></RadzenColumn>
@@ -287,6 +289,7 @@
     [CascadingParameter] private Task<AuthenticationState>? TrangThaiXacThucTask { get; set; }
 
     [SupplyParameterFromQuery(Name = "termId")] public int? QueryTermId { get; set; }
+    [SupplyParameterFromQuery(Name = "planId")] public int? QueryPlanId { get; set; }
     [SupplyParameterFromQuery(Name = "tab")] public string? QueryTab { get; set; }
     private int _tabIndex;
     private int _maNamHocDangChon;

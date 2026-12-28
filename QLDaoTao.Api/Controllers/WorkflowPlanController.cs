@@ -62,11 +62,16 @@ public class WorkflowPlanController(
 
     // ==================== PHÂN NĂM & GHÉP / TÁCH LỚP ====================
 
+    [HttpGet("year-plan/preview")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> PreviewClassPlan(int termId, int? planId = null)
+        => Ok(await workflowSvc.XemTruocKeHoachLopAsync(termId, planId));
+
     [HttpPost("year-plan/pull-from-ctk")]
     [Authorize(Roles = "Admin")]
     public async Task<IActionResult> PullFromCtk([FromBody] KeoPhanNamDto dto)
     {
-        var res = await workflowSvc.KeoPhanNamTuCtkAsync(dto.AcademicTermId, dto.ClassGroupId);
+        var res = await workflowSvc.KeoPhanNamTuCtkAsync(dto.AcademicTermId, dto.ClassGroupId, dto.PlanId, dto.ChiLayDaChot);
         return res.ThanhCong ? Ok(res) : BadRequest(res);
     }
 
@@ -117,7 +122,7 @@ public class WorkflowPlanController(
 
     [HttpGet("department-assignments")]
     [Authorize(Roles = "Admin,LanhDao,Khoa")]
-    public async Task<IActionResult> GetDepartmentAssignments([FromQuery] int termId, [FromQuery] int? departmentId = null)
+    public async Task<IActionResult> GetDepartmentAssignments([FromQuery] int termId, [FromQuery] int? departmentId = null, [FromQuery] int? planId = null)
     {
         var role = ThongTinNguoiDungHelper.LayVaiTro(User);
         var scopeDept = role == UserRole.Khoa ? ThongTinNguoiDungHelper.LayMaKhoa(User) : departmentId;
@@ -125,6 +130,12 @@ public class WorkflowPlanController(
         var all = await trainingSvc.LayDanhSachPhanCongAsync(termId);
         if (scopeDept.HasValue)
             all = all.Where(a => a.Subject?.DepartmentId == scopeDept.Value).ToList();
+        if (planId.HasValue)
+        {
+            var scope = await workflowSvc.LayPhamViLopCuaDotAsync(termId, planId.Value);
+            if (scope is null) return BadRequest(KetQuaXuLy.Loi("Đợt không thuộc năm học."));
+            all = all.Where(a => scope.Contains(a.ClassGroupId)).ToList();
+        }
         return Ok(all);
     }
 

@@ -571,7 +571,8 @@ public class HocVienTraCuuDto
 }
 
 // Request DTOs
-public record KeoPhanNamDto(int AcademicTermId, int? ClassGroupId = null);
+public record KeoPhanNamDto(int AcademicTermId, int? ClassGroupId = null, int? PlanId = null, bool ChiLayDaChot = false);
+public record XemTruocKeHoachLop(int SoLop, int SoDongMoi, string? Loi = null);
 public record GhepLopHocChungDto(int AcademicTermId, List<int> ChildClassIds, List<int> SubjectIds, string MergedClassCode, string MergedClassName);
 public record TachLopThucHanhDto(int AcademicTermId, int ParentClassId, int SubjectId, int SplitCount = 2);
 public record CapNhatCauHinhMonItem(int AssignmentId, bool IsManualOnly, int Priority, int SessionLength, int PreferredPhase, string Semester, bool IsYearPlanLocked);

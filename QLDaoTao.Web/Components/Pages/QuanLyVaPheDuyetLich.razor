@@ -22,7 +22,7 @@
     <RadzenAlert AlertStyle="@(_thaoTacThanhCong ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => _thongBaoTrangThai = string.Empty" Shade="Shade.Lighter" class="rz-mb-3">@_thongBaoTrangThai</RadzenAlert>
 }
 
-<ThanhQuyTrinhLich BuocHienTai="@(Rooms ? 7 : 6)" />
+<ThanhQuyTrinhLich BuocHienTai="6" TermId="_maNamHocDangChon" PlanId="QueryPlanId" />
 
 <RadzenTabs @bind-SelectedIndex="_tabIndex" class="rz-mb-3">
     <Tabs>
@@ -169,6 +169,7 @@
     private record BackupRow(string TenTep, long KichThuocByte, DateTime ThoiGianTao);
 
     private int _tabIndex;
+    [SupplyParameterFromQuery(Name = "planId")] public int? QueryPlanId { get; set; }
     [SupplyParameterFromQuery(Name = "termId")] public int? QueryTermId { get; set; }
     [SupplyParameterFromQuery(Name = "versionId")] public int? QueryVersionId { get; set; }
     [SupplyParameterFromQuery(Name = "classId")] public int? QueryClassId { get; set; }
@@ -190,7 +191,7 @@
     private List<(string TenTep, long KichThuocByte, DateTime ThoiGianTao)> _danhSachBanSaoLuu = new();
 
     private bool Rooms => CheDoPhong;
-    private string Heading => Rooms ? "Bước 7: Sửa lịch phòng học" : "Bước 6: Sửa lịch học/thi";
+    private string Heading => Rooms ? "Sửa lịch phòng học" : "Bước 6: Rà soát & Sửa lịch học/thi";
     private List<ScheduleChange> history = new();
     private HashSet<int> slotHistory = new();
     private HashSet<int> versionChain = new();

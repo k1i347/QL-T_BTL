@@ -27,7 +27,13 @@
     <RadzenAlert AlertStyle="@(_ok ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => _msg = string.Empty" Shade="Shade.Lighter" class="rz-mb-3">@_msg</RadzenAlert>
 }
 
-<ThanhQuyTrinhLich BuocHienTai="@(_selectedPlan is not null ? (int)_selectedPlan.CurrentStep : 1)" />
+@if (_canOpenAnnualProgram)
+{
+    <RadzenButton Text="Bổ sung chương trình năm" Icon="menu_book" ButtonStyle="ButtonStyle.Light" class="rz-mb-3"
+                  Click='() => Nav.NavigateTo($"/curriculum-framework?termId={_termId}")' />
+}
+
+<ThanhQuyTrinhLich BuocHienTai="1" BuocTienDo="@((int?)_selectedPlan?.CurrentStep ?? 1)" TermId="_termId" PlanId="@(_selectedPlan?.Id > 0 ? _selectedPlan.Id : null)" PlanName="@(_selectedPlan?.Id > 0 ? _selectedPlan.Name : null)" />
 
 <RadzenCard Variant="Variant.Outlined" class="rz-mb-3">
     <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" class="rz-mb-2">
@@ -190,7 +196,7 @@
                             {
                                 <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="Chưa gắn phiên bản" />
                             }
-                            <RadzenButton Text="Mở Bước 5" Icon="arrow_forward" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click='() => Nav.NavigateTo("/scheduler")' />
+                            <RadzenButton Text="Mở Bước 5" Icon="arrow_forward" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click='() => Nav.NavigateTo(ThanhQuyTrinhLich.TaoDuongDan("/scheduler", _termId, _selectedPlan.Id))' />
                         </RadzenStack>
 
                         <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap">
@@ -262,7 +268,12 @@
     private record StepOpt(int Value, string Label);
 
     private bool _isAdmin;
+    [SupplyParameterFromQuery(Name = "termId")] public int? QueryTermId { get; set; }
+    [SupplyParameterFromQuery(Name = "planId")] public int? QueryPlanId { get; set; }
+    [SupplyParameterFromQuery(Name = "majorCode")] public string? QueryMajorCode { get; set; }
+    [SupplyParameterFromQuery(Name = "cohortName")] public string? QueryCohortName { get; set; }
     private int _termId;
+    private bool _canOpenAnnualProgram;
     private List<AcademicTerm> _terms = new();
     private List<ClassGroup> _classes = new();
     private List<TimetableVersion> _versions = new();
@@ -289,15 +300,30 @@
         _isAdmin = role == UserRole.Admin;
         _terms = await DichVuDanhMuc.LayDanhSachNamHocAsync();
         _classes = await DichVuDanhMuc.LayDanhSachLopHocAsync();
-        var cur = _terms.FirstOrDefault(t => t.IsCurrent) ?? _terms.FirstOrDefault();
+        var cur = DichVuQuanLyDanhMuc.ChonNamHoc(_terms, QueryTermId);
         if (cur is not null)
         {
             _termId = cur.Id;
-            await TaiDuLieuAsync();
+            await TaiDuLieuAsync(QueryPlanId);
+            if (_isAdmin && QueryPlanId is null && QueryMajorCode is not null && QueryCohortName is not null)
+            {
+                var suggested = _classes.Where(c => c.ClassType == ClassType.Thuong &&
+                    c.MajorCode == QueryMajorCode && c.CohortName == QueryCohortName).Select(c => c.Id).ToHashSet();
+                var existing = _plans.FirstOrDefault(p => suggested.Count > 0 &&
+                    DocLopCuaDot(p).ToHashSet().SetEquals(suggested));
+                if (existing is not null) await ChonDotAsync(existing);
+                else
+                {
+                    TaoMoiForm();
+                    _selectedClassIdsEnum = suggested;
+                }
+            }
         }
     }
 
-    private async Task TaiDuLieuAsync()
+    private Task TaiDuLieuAsync() => TaiDuLieuAsync(null);
+
+    private async Task TaiDuLieuAsync(int? planId)
     {
         var kqDot = await DichVuTienTrinh.TryLayDanhSachDotAsync(_termId);
         if (kqDot.ThanhCong)
@@ -312,7 +338,7 @@
         var kqVer = await DichVuQuyTrinh.TryLayDanhSachPhienBanAsync(_termId);
         if (kqVer.ThanhCong) _versions = kqVer.DuLieu ?? new();
         if (_plans.Count > 0)
-            await ChonDotAsync(_plans[0]);
+            await ChonDotAsync(_plans.FirstOrDefault(p => p.Id == planId) ?? _plans[0]);
         else if (string.IsNullOrEmpty(_loiTaiDanhSachDot))
             TaoMoiForm();
     }
@@ -320,7 +346,7 @@
     private void TaoMoiForm()
     {
         var term = _terms.FirstOrDefault(t => t.Id == _termId);
-        _selectedClassIdsEnum = _classes.Where(c => c.ClassType == ClassType.Thuong).Select(c => c.Id).ToList();
+        _selectedClassIdsEnum = Array.Empty<int>();
         _selectedPlan = new TimetablePlan
         {
             AcademicTermId = _termId,
@@ -354,9 +380,14 @@
             TimetableVersionId = p.TimetableVersionId, Notes = p.Notes
         };
         _targetStep = (int)p.CurrentStep;
-        try { _selectedClassIdsEnum = System.Text.Json.JsonSerializer.Deserialize<List<int>>(p.ClassIdsJson) ?? new(); }
-        catch { _selectedClassIdsEnum = new List<int>(); }
+        _selectedClassIdsEnum = DocLopCuaDot(p);
         await KiemTraDauVaoAsync();
+    }
+
+    private static List<int> DocLopCuaDot(TimetablePlan plan)
+    {
+        try { return System.Text.Json.JsonSerializer.Deserialize<List<int>>(plan.ClassIdsJson) ?? new(); }
+        catch (System.Text.Json.JsonException) { return new(); }
     }
 
     private async Task KiemTraDauVaoAsync()
@@ -381,13 +412,24 @@
     private async Task LuuDotAsync()
     {
         if (_selectedPlan is null) return;
+        _canOpenAnnualProgram = false;
+        DateTime?[] dates = [_selectedPlan.Semester1Start, _selectedPlan.Semester1End, _selectedPlan.Exam1Start, _selectedPlan.Exam1End,
+            _selectedPlan.Semester2Start, _selectedPlan.Semester2End, _selectedPlan.Exam2Start, _selectedPlan.Exam2End];
+        if (dates.Any(d => d is null))
+        {
+            _ok = false;
+            _msg = "Nhập đủ ngày bắt đầu và kết thúc của hai kỳ học và hai kỳ thi.";
+            return;
+        }
         _selectedPlan.AcademicTermId = _termId;
         _selectedPlan.ClassIdsJson = System.Text.Json.JsonSerializer.Serialize(_selectedClassIdsEnum.ToList());
         var res = await DichVuTienTrinh.LuuDotAsync(_selectedPlan);
         _ok = res.ThanhCong;
         _msg = res.ThongBao;
         Notify.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error, "Đợt xếp TKB", _msg);
-        if (_ok) await TaiDuLieuAsync();
+        if (_ok) await TaiDuLieuAsync(_selectedPlan.Id);
+        else if (_msg.Contains("chương trình năm", StringComparison.OrdinalIgnoreCase))
+            _canOpenAnnualProgram = true;
     }
 
     private async Task XoaDotAsync(TimetablePlan p)
@@ -408,7 +450,7 @@
         _ok = res.ThanhCong;
         _msg = res.ThongBao;
         Notify.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error, "Chuyển bước", _msg);
-        if (_ok) await TaiDuLieuAsync();
+        if (_ok) await TaiDuLieuAsync(_selectedPlan.Id);
     }
 
     private async Task ToggleKhoaGvAsync()
@@ -418,7 +460,7 @@
         _ok = res.ThanhCong;
         _msg = res.ThongBao;
         Notify.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error, "Khóa phân công GV", _msg);
-        if (_ok) await TaiDuLieuAsync();
+        if (_ok) await TaiDuLieuAsync(_selectedPlan.Id);
     }
 
     private (string Label, string Href, string Icon)? TimNutKhacPhuc(string canhBao)
@@ -428,9 +470,9 @@
         if (canhBao.Contains("chưa có Chương trình đào tạo", StringComparison.OrdinalIgnoreCase))
             return _isAdmin ? ("Thiết lập CTK", $"/training?tab=programs&termId={_termId}", "open_in_new") : null;
         if (canhBao.Contains("Phân năm", StringComparison.OrdinalIgnoreCase))
-            return _isAdmin ? ("Kéo phân năm (Bước 2)", "/year-plan", "open_in_new") : null;
+            return _isAdmin ? ("Mở kế hoạch lớp", ThanhQuyTrinhLich.TaoDuongDan("/year-plan", _termId, _selectedPlan?.Id), "open_in_new") : null;
         if (canhBao.Contains("chưa phân công giáo viên", StringComparison.OrdinalIgnoreCase))
-            return ("Phân công GV (Bước 3)", "/department-assign", "open_in_new");
+            return ("Mở phân công", ThanhQuyTrinhLich.TaoDuongDan("/department-assign", _termId, _selectedPlan?.Id), "open_in_new");
         if (canhBao.Contains("vượt sức chứa phòng", StringComparison.OrdinalIgnoreCase))
             return _isAdmin ? ("Kiểm tra phòng & lớp", "/catalog", "open_in_new") : null;
         if (canhBao.Contains("Chưa có lớp học nào", StringComparison.OrdinalIgnoreCase))

@@ -16,13 +16,13 @@
 
 <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.75rem" class="rz-mb-3">
     <RadzenText TextStyle="TextStyle.H5" TagName="TagName.H1" Text="Bước 5: Xếp lịch học, thi và phòng tự động (52 tuần)" Style="margin:0; font-weight:800; color:var(--rz-primary-dark);" />
-    @if (_ketQuaXepLich?.ThanhCong == true && _ketQuaXepLich.PhienBanLich is not null)
+    @if (_ketQuaXepLich is { TrangThaiKetQua: ScheduleRunStatus.FullSuccess, PhienBanLich: not null })
     {
-        <RadzenButton Text="Bước 6: Xếp thủ công & Sửa lịch" Icon="arrow_forward" ButtonStyle="ButtonStyle.Success" Click='() => Nav.NavigateTo($"/timetable-manage?termId={_maNamHocDangChon}")' />
+        <RadzenButton Text="Bước 6: Rà soát" Icon="arrow_forward" ButtonStyle="ButtonStyle.Success" Click='() => Nav.NavigateTo(ThanhQuyTrinhLich.TaoDuongDan("/timetable-manage", _maNamHocDangChon, _planId) + $"&versionId={_ketQuaXepLich.PhienBanLich.Id}")' />
     }
 </RadzenStack>
 
-<ThanhQuyTrinhLich BuocHienTai="5" />
+<ThanhQuyTrinhLich BuocHienTai="5" TermId="_maNamHocDangChon" PlanId="_planId" PlanName="@_plans.FirstOrDefault(p => p.Id == _planId)?.Name" BuocTienDo="@((int?)_plans.FirstOrDefault(p => p.Id == _planId)?.CurrentStep ?? 0)" />
 
 <RadzenCard Variant="Variant.Outlined" class="rz-mb-3">
     <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" Wrap="FlexWrap.Wrap" class="rz-mb-3">
@@ -34,21 +34,21 @@
     <RadzenRow Gap="0.6rem" AlignItems="AlignItems.End" class="rz-mb-2">
         <RadzenColumn Size="12" SizeMD="4">
             <RadzenFormField Text="Năm học" Variant="Variant.Outlined" Style="width:100%;">
-                <RadzenDropDown TValue="int" Data="@_danhSachNamHoc" ValueProperty="Id" TextProperty="AcademicYear" @bind-Value="_maNamHocDangChon" Change="@KhiDoiNamHoc" Style="width:100%;">
+                <RadzenDropDown TValue="int" Data="@_danhSachNamHoc" ValueProperty="Id" TextProperty="AcademicYear" @bind-Value="_maNamHocDangChon" Change="@KhiDoiNamHoc" Disabled="@_dangChayThuatToan" Style="width:100%;">
                     <Template Context="namHoc">@namHoc.AcademicYear - @namHoc.Name @(namHoc.IsCurrent ? "(Hiện hành)" : "")</Template>
                 </RadzenDropDown>
             </RadzenFormField>
         </RadzenColumn>
         <RadzenColumn Size="12" SizeMD="4">
             <RadzenFormField Text="Đợt xếp lịch" Variant="Variant.Outlined" Style="width:100%;">
-                <RadzenDropDown TValue="int?" Data="@PlanOptions" ValueProperty="Id" TextProperty="Name" @bind-Value="_planId" AllowClear="true" Disabled="@_dangChayThuatToan" Placeholder="Toàn bộ năm học" Style="width:100%;" />
+                <RadzenDropDown TValue="int?" Data="@PlanOptions" ValueProperty="Id" TextProperty="Name" @bind-Value="_planId" Change="@(_ => KhiDoiDot())" AllowClear="true" Disabled="@_dangChayThuatToan" Placeholder="Chọn đợt đủ điều kiện" Style="width:100%;" />
             </RadzenFormField>
         </RadzenColumn>
         <RadzenColumn Size="12" SizeMD="4">
             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.4rem" Wrap="FlexWrap.Wrap" JustifyContent="JustifyContent.End">
                 <RadzenButton Text="Thêm lịch" Icon="add" ButtonStyle="ButtonStyle.Success" Size="ButtonSize.Small" Disabled="@(_dangChayThuatToan || _dangXuLyModal)" Click="() => MoHopThoaiPhienBanAsync(null)" />
                 <RadzenButton Text="Kiểm tra đầu vào" Icon="fact_check" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Disabled="@_dangChayThuatToan" Click="KiemTraDuLieuDauVao" />
-                <RadzenButton Text="@(_dangChayThuatToan ? $"Đang xếp ({_tienDoPhanTram}%)..." : (_cheDoGiuTuanTruoc && _maPhienBanGiuNguyen > 0 ? $"Xếp lại từ T{_tuTuanXepLai}" : "Chạy xếp tự động"))" Icon="play_arrow" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" IsBusy="_dangChayThuatToan" Click="ChayXepLichTuDong" />
+                <RadzenButton Text="@(_dangChayThuatToan ? $"Đang xếp ({_tienDoPhanTram}%)..." : (_cheDoGiuTuanTruoc && _maPhienBanGiuNguyen > 0 ? $"Xếp lại từ T{_tuTuanXepLai}" : "Chạy xếp tự động"))" Icon="play_arrow" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" IsBusy="_dangChayThuatToan" Disabled="@(!CoPhamViXep)" Click="ChayXepLichTuDong" />
                 @if (_dangChayThuatToan && !string.IsNullOrEmpty(_jobIdDangChay))
                 {
                     <RadzenButton Text="Hủy tác vụ" Icon="stop" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Click="HuyXepLichDangChayAsync" />
@@ -56,6 +56,26 @@
             </RadzenStack>
         </RadzenColumn>
     </RadzenRow>
+
+    @if (PlanOptions.Count == 0 || (_planId.HasValue && !CoPhamViXep))
+    {
+        <RadzenAlert AlertStyle="AlertStyle.Warning">
+            @if (_plans.FirstOrDefault(p => p.Id == _planId) is { } pending)
+            {
+                <text>Đợt @pending.Name đang ở bước @((int)pending.CurrentStep). </text>
+            }
+            Để chạy theo đợt, hãy xác nhận đầu vào, khóa phân công và chuyển đợt đến bước 5.
+            <RadzenButton Text="Mở tiến trình đợt" Icon="arrow_forward" ButtonStyle="ButtonStyle.Light"
+                          Click='() => Nav.NavigateTo(ThanhQuyTrinhLich.TaoDuongDan("/workflow", _maNamHocDangChon, _planId))' />
+        </RadzenAlert>
+    }
+    @if (!_planId.HasValue)
+    {
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" class="rz-mb-2">
+            <RadzenCheckBox TValue="bool" Name="wholeYear" @bind-Value="_xepToanNam" Change="@(_ => _daKiemTraDauVao = false)" />
+            <RadzenLabel Text="Chủ động chọn xếp toàn năm" Component="wholeYear" />
+        </RadzenStack>
+    }
 
     <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.4rem" class="rz-mb-2">
         <RadzenCheckBox TValue="bool" @bind-Value="_choPhepMoRongDot" Name="chkMoRong" />
@@ -262,7 +282,7 @@
                     <RadzenText TextStyle="TextStyle.H6" Text="@($"Báo cáo các môn/ca chưa xếp được ({_ketQuaXepLich.DanhSachThieu.Count})")" Style="margin:0;" />
                     <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
                         <a href="@missingCsvUri" download="@($"thieu-lich-v{verIdLink}.csv")" style="font-size:0.82rem; font-weight:600; text-decoration:none;">⤓ Tải CSV danh sách thiếu</a>
-                        <RadzenButton Text="Xử lý trong Sửa lịch" Icon="arrow_forward" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Click='() => Nav.NavigateTo($"/timetable-manage?termId={_maNamHocDangChon}&versionId={verIdLink}")' />
+                        <RadzenButton Text="Xử lý trong Sửa lịch" Icon="arrow_forward" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Click='() => Nav.NavigateTo(ThanhQuyTrinhLich.TaoDuongDan("/timetable-manage", _maNamHocDangChon, _planId) + $"&versionId={verIdLink}")' />
                     </RadzenStack>
                 </RadzenStack>
                 <RadzenDataGrid TItem="MucChuaXepDuoc" Data="@_ketQuaXepLich.DanhSachThieu" AllowPaging="true" PageSize="20" AllowFiltering="true" FilterMode="FilterMode.Simple" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Density="Density.Compact">
@@ -292,17 +312,16 @@
     </RadzenCard>
 }
 
-<XacNhanXongBuoc BuocHienTai="5"
-                 TermId="_maNamHocDangChon"
-                 VersionId="@(_phienBanXemTruoc?.Id ?? _danhSachPhienBan.FirstOrDefault()?.Id ?? 0)"
-                 TomTat="@(_phienBanXemTruoc is not null ? $"Đã sẵn sàng phiên bản '{_phienBanXemTruoc.Name}' ({_phienBanXemTruoc.Slots.Count} buổi)." : $"Năm học đang có {_danhSachPhienBan.Count} phiên bản lịch.")" />
-
 @code {
     [CascadingParameter] private Task<AuthenticationState>? TrangThaiXacThucTask { get; set; }
     private record StrOpt(string Value, string Label);
 
     private int _maNamHocDangChon;
+    [SupplyParameterFromQuery(Name = "termId")] public int? QueryTermId { get; set; }
+    [SupplyParameterFromQuery(Name = "planId")] public int? QueryPlanId { get; set; }
     private int? _planId;
+    private bool _xepToanNam;
+    private bool CoPhamViXep => _planId.HasValue ? PlanOptions.Any(p => p.Id == _planId) : _xepToanNam;
     private List<TimetablePlan> _plans = new();
     private bool _dangChayThuatToan, _daKiemTraDauVao, _crudThanhCong, _dangXuLyModal;
     private bool _cheDoGiuTuanTruoc, _choPhepMoRongDot;
@@ -341,10 +360,11 @@
         _tongSoPhongKhaDung = (await DichVuDanhMuc.LayDanhSachPhongHocAsync()).Count(p => p.IsAvailable);
         _maLopXemTruoc = _danhSachLop.FirstOrDefault()?.Id ?? 0;
 
-        var namHienHanh = _danhSachNamHoc.FirstOrDefault(n => n.IsCurrent) ?? _danhSachNamHoc.FirstOrDefault();
+        var namHienHanh = DichVuQuanLyDanhMuc.ChonNamHoc(_danhSachNamHoc, QueryTermId);
         if (namHienHanh is not null)
         {
             _maNamHocDangChon = namHienHanh.Id;
+            _planId = QueryPlanId;
             await TaiDuLieuTheoNamAsync();
         }
     }
@@ -358,8 +378,6 @@
     private async Task TaiDuLieuTheoNamAsync()
     {
         _plans = await DichVuTienTrinh.LayDanhSachDotAsync(_maNamHocDangChon);
-        if (!_plans.Any(p => p.Id == _planId))
-            _planId = PlanOptions.FirstOrDefault()?.Id;
         _tongSoPhanCong = (await DichVuDaoTao.LayDanhSachPhanCongAsync(_maNamHocDangChon)).Count;
         _danhSachPhienBan = await DichVuQuyTrinh.LayDanhSachPhienBanAsync(_maNamHocDangChon);
         if (!_danhSachPhienBan.Any(pb => pb.Id == _maPhienBanGiuNguyen))
@@ -371,10 +389,18 @@
         }
     }
 
-    private async Task KhiDoiNamHoc(object _)
+    private void KhiDoiDot()
     {
+        _xepToanNam = false;
         _daKiemTraDauVao = false;
         _ketQuaXepLich = null;
+        _thongBaoCrud = string.Empty;
+    }
+
+    private async Task KhiDoiNamHoc(object _)
+    {
+        _planId = null;
+        KhiDoiDot();
         _phienBanXemTruoc = null;
         _duLieuXemTruoc = null;
         _thongBaoCrud = string.Empty;
@@ -385,8 +411,8 @@
     {
         if (_planId.HasValue)
         {
-            var check = await DichVuTienTrinh.KiemTraDauVaoDotAsync(_planId.Value);
-            _danhSachLoiDauVao = check.CanhBao ?? new();
+            var response = await DichVuTienTrinh.TryKiemTraDauVaoDotAsync(_planId.Value);
+            _danhSachLoiDauVao = response.ThanhCong ? response.DuLieu?.CanhBao ?? new() : [response.ThongBaoLoi];
         }
         else
         {
@@ -397,6 +423,17 @@
 
     private async Task ChayXepLichTuDong()
     {
+        if (!CoPhamViXep || _dangChayThuatToan) return;
+        if (_planId is null && _tongSoPhanCong == 0)
+        {
+            await KiemTraDuLieuDauVao();
+            _crudThanhCong = false;
+            _thongBaoCrud = "Năm học chưa có học phần cần xếp. Hãy tạo kế hoạch lớp và phân công giảng viên.";
+            return;
+        }
+        var scope = _plans.FirstOrDefault(p => p.Id == _planId)?.Name ?? "Toàn năm";
+        if (await Dialogs.Confirm($"Chạy xếp lịch cho phạm vi {scope}?", "Xác nhận xếp lịch",
+            new ConfirmOptions { OkButtonText = "Chạy xếp lịch", CancelButtonText = "Hủy" }) != true) return;
         var tenNam = _danhSachNamHoc.FirstOrDefault(n => n.Id == _maNamHocDangChon)?.AcademicYear ?? "";
         int? nguonId = _cheDoGiuTuanTruoc && _maPhienBanGiuNguyen > 0 ? _maPhienBanGiuNguyen : null;
         int? tuTuan = nguonId.HasValue ? (_tuTuanXepLai >= 2 ? Math.Clamp(_tuTuanXepLai, 2, 52) : null) : null;
@@ -408,6 +445,12 @@
 
     private async Task ThucThiXepLichTuDongAsync(string tenPhienBan, string? ghiChu, int? maPhienBanGiuNguyen = null, int? tuTuan = null)
     {
+        if (!CoPhamViXep || _dangChayThuatToan)
+        {
+            _crudThanhCong = false;
+            _thongBaoCrud = "Chọn đợt đủ điều kiện hoặc xác nhận xếp toàn năm.";
+            return;
+        }
         _pollCts?.Cancel();
         _pollCts?.Dispose();
         _pollCts = new CancellationTokenSource();
@@ -665,13 +708,15 @@
         if (canhBao.Contains("Chương trình đào tạo", StringComparison.OrdinalIgnoreCase) || canhBao.Contains("CTK", StringComparison.OrdinalIgnoreCase))
             return ("Thiết lập CTK", $"/training?tab=programs&termId={_maNamHocDangChon}", "open_in_new");
         if (canhBao.Contains("Phân năm", StringComparison.OrdinalIgnoreCase))
-            return ("Kéo phân năm (Bước 2)", "/year-plan", "open_in_new");
+            return ("Mở kế hoạch lớp", ThanhQuyTrinhLich.TaoDuongDan("/year-plan", _maNamHocDangChon, _planId), "open_in_new");
         if (canhBao.Contains("lịch bận", StringComparison.OrdinalIgnoreCase))
             return ("Xem lịch bận GV", $"/training?tab=unavail&termId={_maNamHocDangChon}", "open_in_new");
         if (canhBao.Contains("giáo viên", StringComparison.OrdinalIgnoreCase))
-            return ("Phân công GV (Bước 3)", "/department-assign", "open_in_new");
-        if (canhBao.Contains("phòng", StringComparison.OrdinalIgnoreCase))
-            return ("Kiểm tra phòng & lớp", "/catalog", "open_in_new");
+            return ("Mở phân công", ThanhQuyTrinhLich.TaoDuongDan("/department-assign", _maNamHocDangChon, _planId), "open_in_new");
+        if (canhBao.Contains("phòng", StringComparison.OrdinalIgnoreCase) ||
+            canhBao.Contains("thời gian", StringComparison.OrdinalIgnoreCase) ||
+            canhBao.Contains("khung giờ", StringComparison.OrdinalIgnoreCase))
+            return ("Kiểm tra khả thi", ThanhQuyTrinhLich.TaoDuongDan("/feasibility", _maNamHocDangChon, _planId), "open_in_new");
         return null;
     }
 }

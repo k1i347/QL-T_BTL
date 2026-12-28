@@ -204,3 +204,19 @@ IF COL_LENGTH('dbo.BuoiHoc', 'GhiChuThucHien') IS NULL
 
 IF COL_LENGTH('dbo.YeuCauDoiLich', 'NguoiDuyetKhoaDich') IS NULL
     ALTER TABLE dbo.YeuCauDoiLich ADD NguoiDuyetKhoaDich nvarchar(150) NULL;
+
+-- Chương trình khung toàn khóa, lưu riêng với chương trình đã chốt theo năm.
+IF OBJECT_ID(N'dbo.MonChuongTrinhKhung', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.MonChuongTrinhKhung (
+        Id int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        MajorCode nvarchar(30) NOT NULL,
+        CohortName nvarchar(30) NOT NULL,
+        SemesterNumber int NOT NULL CHECK (SemesterNumber BETWEEN 1 AND 8),
+        SubjectId int NOT NULL REFERENCES dbo.MonHoc(Id),
+        TotalPeriods int NOT NULL CHECK (TotalPeriods > 0),
+        PeriodsPerWeek int NOT NULL CHECK (PeriodsPerWeek BETWEEN 1 AND 48),
+        RoomType int NOT NULL,
+        CONSTRAINT UQ_MonChuongTrinhKhung UNIQUE (MajorCode, CohortName, SemesterNumber, SubjectId)
+    );
+END;
