@@ -1,5 +1,7 @@
 # Hệ thống Quản lý Đào tạo & Xếp Thời khóa biểu 52 tuần — Phiên bản Full-Stack REST API, Swagger UI & Web UI (.NET 8)
 
+[Hướng dẫn lập chương trình toàn khóa, phân bổ môn theo năm và ghép, tách lớp](HUONG_DAN_KE_HOACH_LOP.md)
+
 ## Cập nhật quy trình điều hành lịch
 
 - Mỗi năm học có một phiên bản lịch chính thức. Có thể chọn đợt đã hoàn thành đầu vào và khóa phân công tại màn hình Xếp lịch tự động. Xếp riêng đợt kế thừa lịch công bố, bảo toàn ca ngoài phạm vi và kiểm tra xung đột chung.

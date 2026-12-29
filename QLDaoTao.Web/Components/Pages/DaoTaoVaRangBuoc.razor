@@ -6,6 +6,7 @@
 @inject DichVuTienTrinhVaKhaThi DichVuTienTrinh
 @inject DialogService Dialogs
 @inject NavigationManager Nav
+@inject ApiClient Api
 @inject NotificationService ThongBaoRadzen
 
 <PageTitle>Quản lý đào tạo</PageTitle>
@@ -16,7 +17,7 @@
         <RadzenDropDown TValue="int" Data="@_danhSachNamHoc" ValueProperty="Id" TextProperty="AcademicYear" @bind-Value="_maNamHocDangChon" Change="@(_ => TaiDuLieuNamHocAsync())" Style="width:195px;">
             <Template Context="namHoc">@namHoc.AcademicYear - @namHoc.Name</Template>
         </RadzenDropDown>
-        @if (_tabKey == "programs" && _laCanBoQuanLy) { <RadzenButton Text="Tạo chương trình" Icon="add" ButtonStyle="ButtonStyle.Dark" Click="MoHopThoaiTaoChuongTrinhAsync" /> }
+        @if (_tabKey == "programs" && _laCanBoQuanLy) { <RadzenButton Text="Tạo chương trình năm" Icon="add" ButtonStyle="ButtonStyle.Dark" Click="MoHopThoaiTaoChuongTrinhAsync" /> }
         else if (_tabKey == "assignments" && _laCanBoQuanLy) { <RadzenButton Text="Thêm phân công" Icon="add" ButtonStyle="ButtonStyle.Primary" Click="() => MoHopThoaiPhanCongAsync(null)" /> }
         else if (_tabKey == "unavail") { <RadzenButton Text="Khai báo lịch bận" Icon="add" ButtonStyle="ButtonStyle.Primary" Click="() => MoHopThoaiLichBanAsync(null)" /> }
         else if (_tabKey == "holidays" && _laCanBoQuanLy) { <RadzenButton Text="Thêm mốc nghỉ" Icon="add" ButtonStyle="ButtonStyle.Primary" Click="() => MoHopThoaiSuKienNamAsync(null)" /> }
@@ -50,6 +51,10 @@
 @if (_tabKey == "programs" && _laCanBoQuanLy)
 {
     <RadzenCard Variant="Variant.Outlined">
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap" class="rz-mb-3">
+            <RadzenButton Text="Chương trình khung toàn khóa" Icon="menu_book" ButtonStyle="ButtonStyle.Light" Click="MoKhung" />
+            <span>Chọn năm học, ngành, khóa và phiên bản. Thêm môn từ khung rồi chỉnh chi tiết từng học kỳ trước khi chốt.</span>
+        </RadzenStack>
         <RadzenRow Gap="0.6rem" class="rz-mb-3">
             <RadzenColumn Size="12" SizeMD="4"><RadzenFormField Text="Chuyên ngành" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="string" Data="@DanhSachChuyenNganh" TextProperty="MajorName" ValueProperty="MajorCode" Value="@_maChuyenNganhChon" Change="@KhiDoiChuyenNganh" Style="width:100%;" /></RadzenFormField></RadzenColumn>
             <RadzenColumn Size="6" SizeMD="4"><RadzenFormField Text="Khóa đào tạo" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="string" Data="@DanhSachKhoaDaoTao" Value="@_khoaDaoTaoChon" Change="@KhiDoiKhoaDaoTao" Style="width:100%;" /></RadzenFormField></RadzenColumn>
@@ -62,7 +67,7 @@
                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap" Gap="0.5rem">
                     <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.35rem" Wrap="FlexWrap.Wrap">
                         <b>@_chuongTrinhDangChon.Code</b> ·
-                        <RadzenBadge BadgeStyle="@(_chuongTrinhDangChon.IsLocked ? BadgeStyle.Success : BadgeStyle.Warning)" Text="@(_chuongTrinhDangChon.IsLocked ? "Đã chốt khóa CTK" : "Đang mở chỉnh sửa")" />
+                        <RadzenBadge BadgeStyle="@(_chuongTrinhDangChon.IsLocked ? BadgeStyle.Success : BadgeStyle.Warning)" Text="@(_chuongTrinhDangChon.IsLocked ? "Đã chốt chương trình năm" : "Đang mở chỉnh sửa")" />
                         <span>· <b>@_chuongTrinhDangChon.Items.Count</b> môn · <b>@_chuongTrinhDangChon.Items.Sum(i => i.Credits)</b> TC · <b>@_chuongTrinhDangChon.Items.Sum(i => i.PlannedTotalPeriods)</b> tiết</span>
                         <span>· Dùng cho @CacLopCungChuongTrinh.Count lớp: <b>@(CacLopCungChuongTrinh.Count > 0 ? string.Join(", ", CacLopCungChuongTrinh.Select(l => l.Code)) : "Chưa có lớp")</b></span>
                     </RadzenStack>
@@ -77,10 +82,27 @@
 
             <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap" Gap="0.5rem" class="rz-mb-2">
                 <RadzenTextBox @bind-Value="_tuKhoaMonChuongTrinh" Placeholder="Tìm mã môn hoặc tên môn..." Style="width:280px;" />
-                <RadzenButton Text="Thêm môn vào chương trình" Icon="add" ButtonStyle="ButtonStyle.Dark" Size="ButtonSize.Small" Disabled="@_chuongTrinhDangChon.IsLocked" Click="() => MoHopThoaiHangMucAsync(null)" />
+                <RadzenDropDown TValue="string" Data="@KyHienThi" @bind-Value="_locKy" Style="width:170px" />
+                <RadzenButton Text="Thêm môn từ khung" Icon="add" Size="ButtonSize.Small" Disabled="@(_chuongTrinhDangChon.IsLocked || CacLopCungChuongTrinh.Count == 0)" Click="MoKhung" />
+                @foreach (var group in MonTheoKy.GroupBy(i => i.Semester))
+                {
+                    <span><b>@group.Key</b> · @group.Count() môn · @group.Sum(i => i.PlannedTotalPeriods) tiết</span>
+                }
             </RadzenStack>
             <RadzenDataGrid TItem="CurriculumItem" Data="@DanhSachMonChuongTrinhDaLoc.ToList()" AllowPaging="true" PageSize="15" Density="Density.Compact">
                 <Columns>
+                    <RadzenDataGridColumn TItem="CurriculumItem" Title="Thứ tự" Width="115px">
+                        <Template Context="h">
+                            <span>@(CungKy(h).IndexOf(h) + 1)</span>
+                            @if (!_chuongTrinhDangChon.IsLocked)
+                            {
+                                <RadzenButton Icon="arrow_upward" title="Lên một vị trí trong kỳ" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light"
+                                    Disabled="@(!CanMove(h, -1))" Click="@(() => MoveAsync(h, -1))" />
+                                <RadzenButton Icon="arrow_downward" title="Xuống một vị trí trong kỳ" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light"
+                                    Disabled="@(!CanMove(h, 1))" Click="@(() => MoveAsync(h, 1))" />
+                            }
+                        </Template>
+                    </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="CurriculumItem" Title="Mã môn" Width="95px"><Template Context="h"><b>@h.Subject?.ShortCode</b></Template></RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="CurriculumItem" Title="Tên môn học"><Template Context="h">@h.Subject?.Name</Template></RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="CurriculumItem" Property="Semester" Title="Học kỳ" Width="95px" />
@@ -102,7 +124,7 @@
         }
         else
         {
-            <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">Chưa có chương trình đào tạo nào cho năm học này.</RadzenAlert>
+            <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">Chưa có chương trình cho năm học này. Mở Chương trình khung toàn khóa, chọn lớp và thêm môn để tạo bản nháp.</RadzenAlert>
         }
     </RadzenCard>
 }
@@ -307,6 +329,7 @@ else if (_tabKey == "expertise" && _laCanBoQuanLy)
 @code {
     [CascadingParameter] private Task<AuthenticationState>? TrangThaiXacThucTask { get; set; }
     [SupplyParameterFromQuery(Name = "termId")] public int? QueryTermId { get; set; }
+    [SupplyParameterFromQuery(Name = "programId")] public int? QueryProgramId { get; set; }
     [SupplyParameterFromQuery(Name = "tab")] public string? QueryTab { get; set; }
     [SupplyParameterFromQuery(Name = "focusUnlocked")] public bool? FocusUnlocked { get; set; }
     private bool _daFocusCtkChuaChot;
@@ -346,7 +369,32 @@ else if (_tabKey == "expertise" && _laCanBoQuanLy)
     private List<string> DanhSachKhoaDaoTao => _danhSachChuongTrinhDaoTao.Where(c => c.MajorCode == _maChuyenNganhChon).Select(c => c.CohortName).Distinct().ToList();
     private List<TrainingProgram> DanhSachPhienBanChuongTrinhPhuHop => _danhSachChuongTrinhDaoTao.Where(c => c.MajorCode == _maChuyenNganhChon && c.CohortName == _khoaDaoTaoChon).ToList();
     private List<ClassGroup> CacLopCungChuongTrinh => _chuongTrinhDangChon is null ? new() : _danhSachLop.Where(l => l.MajorCode == _chuongTrinhDangChon.MajorCode && l.CohortName == _chuongTrinhDangChon.CohortName && l.ClassType == ClassType.Thuong).ToList();
-    private IEnumerable<CurriculumItem> DanhSachMonChuongTrinhDaLoc => _chuongTrinhDangChon is null ? Enumerable.Empty<CurriculumItem>() : _chuongTrinhDangChon.Items.Where(h => string.IsNullOrWhiteSpace(_tuKhoaMonChuongTrinh) || $"{h.Subject?.ShortCode} {h.Subject?.Name}".Contains(_tuKhoaMonChuongTrinh.Trim(), StringComparison.OrdinalIgnoreCase));
+    private static readonly string[] KyHienThi = ["Tất cả học kỳ", "HK1", "HK2", "Cả năm"];
+    private string _locKy = KyHienThi[0];
+    private bool _moving, _openedProgram;
+    private IEnumerable<CurriculumItem> MonTheoKy => (_chuongTrinhDangChon?.Items ?? [])
+        .OrderBy(h => Array.IndexOf(KyHienThi, h.Semester)).ThenBy(h => h.SortOrder).ThenBy(h => h.Id);
+    private List<CurriculumItem> CungKy(CurriculumItem item) => MonTheoKy.Where(h => h.Semester == item.Semester).ToList();
+    private bool CanMove(CurriculumItem item, int direction)
+    {
+        var group = CungKy(item);
+        var next = group.IndexOf(item) + direction;
+        return !_moving && string.IsNullOrWhiteSpace(_tuKhoaMonChuongTrinh) && next >= 0 && next < group.Count;
+    }
+    private async Task MoveAsync(CurriculumItem item, int direction)
+    {
+        if (!CanMove(item, direction)) return;
+        _moving = true;
+        try { await ThucHienAsync(Api.PostKetQuaAsync("api/curriculum-framework/reorder", new XepThuTuMon(_maChuongTrinhChon, item.Id, direction))); }
+        finally { _moving = false; }
+    }
+    private void MoKhung()
+    {
+        var url = $"/curriculum-framework?termId={_maNamHocDangChon}";
+        if (CacLopCungChuongTrinh.FirstOrDefault() is { } c) url += $"&classId={c.Id}&programId={_maChuongTrinhChon}";
+        Nav.NavigateTo(url);
+    }
+    private IEnumerable<CurriculumItem> DanhSachMonChuongTrinhDaLoc => MonTheoKy.Where(h => _locKy == KyHienThi[0] || h.Semester == _locKy).Where(h => string.IsNullOrWhiteSpace(_tuKhoaMonChuongTrinh) || $"{h.Subject?.ShortCode} {h.Subject?.Name}".Contains(_tuKhoaMonChuongTrinh.Trim(), StringComparison.OrdinalIgnoreCase));
     private IEnumerable<TeachingAssignment> PhanCongDaLoc => _danhSachPhanCong.Where(pc => (!_locTheoMaLop.HasValue || pc.ClassGroupId == _locTheoMaLop.Value) && (string.IsNullOrWhiteSpace(_tuKhoaTimKiem) || $"{pc.ClassGroup?.Code} {pc.Subject?.ShortCode} {pc.Subject?.Name} {pc.Teacher?.FullName}".Contains(_tuKhoaTimKiem.Trim(), StringComparison.OrdinalIgnoreCase)));
 
     protected override async Task OnInitializedAsync()
@@ -397,6 +445,13 @@ else if (_tabKey == "expertise" && _laCanBoQuanLy)
     private void DongBoLuaChonChuongTrinh()
     {
         if (_danhSachChuongTrinhDaoTao.Count == 0) { _maChuyenNganhChon = ""; _khoaDaoTaoChon = ""; _maChuongTrinhChon = 0; _chuongTrinhDangChon = null; return; }
+        if (!_openedProgram && _danhSachChuongTrinhDaoTao.FirstOrDefault(p => p.Id == QueryProgramId) is { } selected)
+        {
+            _openedProgram = true;
+            _maChuyenNganhChon = selected.MajorCode;
+            _khoaDaoTaoChon = selected.CohortName;
+            _maChuongTrinhChon = selected.Id;
+        }
         if (FocusUnlocked == true && !_daFocusCtkChuaChot)
         {
             _daFocusCtkChuaChot = true;
@@ -429,7 +484,7 @@ else if (_tabKey == "expertise" && _laCanBoQuanLy)
         _maChuongTrinhChon = 0;
         DongBoLuaChonChuongTrinh();
     }
-    private void KhiDoiPhienBanChuongTrinh(object val) { if (val is int id) _maChuongTrinhChon = id; DongBoLuaChonChuongTrinh(); }
+    private void KhiDoiPhienBanChuongTrinh(object val) { _locKy = KyHienThi[0]; if (val is int id) _maChuongTrinhChon = id; DongBoLuaChonChuongTrinh(); }
 
     private async Task ThucHienAsync(Task<KetQuaXuLy> task)
     {
@@ -478,22 +533,20 @@ else if (_tabKey == "expertise" && _laCanBoQuanLy)
                 </RadzenRow>
                 <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.5rem">
                     <RadzenButton Text="Hủy" ButtonStyle="ButtonStyle.Light" Click="() => ds.Close(false)" />
-                    <RadzenButton Text="Tạo chương trình" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="() => ds.Close(true)" />
+                    <RadzenButton Text="Tạo chương trình năm" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="() => ds.Close(true)" />
                 </RadzenStack>
             </RadzenStack>, new DialogOptions { Width = "560px" });
         if (ok is true) await ThucHienAsync(DichVuDaoTao.LuuChuongTrinhMoiAsync(ct));
     }
 
-    private async Task MoHopThoaiHangMucAsync(CurriculumItem? src)
+    private async Task MoHopThoaiHangMucAsync(CurriculumItem src)
     {
         if (_chuongTrinhDangChon is null) return;
-        var item = src is null
-            ? new CurriculumItem { AcademicTermId = _maNamHocDangChon, TrainingProgramId = _chuongTrinhDangChon.Id, SubjectId = _danhSachMonHoc.FirstOrDefault()?.Id ?? 0, Semester = "HK1", Credits = 2, PlannedTotalPeriods = 42, PeriodsPerWeek = 8, RoomType = RoomType.LyThuyet, IsRequired = true }
-            : new CurriculumItem { Id = src.Id, AcademicTermId = src.AcademicTermId, TrainingProgramId = src.TrainingProgramId, ClassGroupId = src.ClassGroupId, SubjectId = src.SubjectId, Semester = src.Semester == "CaNam" ? "Cả năm" : src.Semester, Credits = src.Credits, PlannedTotalPeriods = src.PlannedTotalPeriods, PeriodsPerWeek = src.PeriodsPerWeek, RoomType = src.RoomType, IsRequired = src.IsRequired, Notes = src.Notes };
-        var ok = await Dialogs.OpenAsync(item.Id == 0 ? "Thêm môn vào CTK" : "Sửa môn trong CTK",
+        var item = new CurriculumItem { Id = src.Id, SortOrder = src.SortOrder, DepartmentId = src.DepartmentId, AcademicTermId = src.AcademicTermId, TrainingProgramId = src.TrainingProgramId, ClassGroupId = src.ClassGroupId, SubjectId = src.SubjectId, Semester = src.Semester == "CaNam" ? "Cả năm" : src.Semester, Credits = src.Credits, PlannedTotalPeriods = src.PlannedTotalPeriods, PeriodsPerWeek = src.PeriodsPerWeek, RoomType = src.RoomType, IsRequired = src.IsRequired, Notes = src.Notes };
+        var ok = await Dialogs.OpenAsync("Sửa môn trong chương trình năm",
             ds => @<RadzenStack Gap="0.75rem">
                 <RadzenRow Gap="0.6rem">
-                    <RadzenColumn Size="12"><RadzenFormField Text="Môn học *" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_danhSachMonHoc" TextProperty="Name" ValueProperty="Id" @bind-Value="item.SubjectId" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Style="width:100%;" /></RadzenFormField></RadzenColumn>
+                    <RadzenColumn Size="12"><RadzenFormField Text="Môn học *" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_danhSachMonHoc" TextProperty="Name" ValueProperty="Id" Disabled="true" @bind-Value="item.SubjectId" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Style="width:100%;" /></RadzenFormField></RadzenColumn>
                     <RadzenColumn Size="4"><RadzenFormField Text="Học kỳ" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="string" Data="@SemesterOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="item.Semester" Style="width:100%;" /></RadzenFormField></RadzenColumn>
                     <RadzenColumn Size="4"><RadzenFormField Text="Tín chỉ" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="15" @bind-Value="item.Credits" Style="width:100%;" /></RadzenFormField></RadzenColumn>
                     <RadzenColumn Size="4"><RadzenFormField Text="Tổng tiết" Variant="Variant.Outlined" Style="width:100%;"><RadzenNumeric TValue="int" Min="1" Max="300" @bind-Value="item.PlannedTotalPeriods" Style="width:100%;" /></RadzenFormField></RadzenColumn>
@@ -507,7 +560,11 @@ else if (_tabKey == "expertise" && _laCanBoQuanLy)
                     <RadzenButton Text="Lưu" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="() => ds.Close(true)" />
                 </RadzenStack>
             </RadzenStack>, new DialogOptions { Width = "560px" });
-        if (ok is true) await ThucHienAsync(DichVuDaoTao.LuuChuongTrinhDaoTaoAsync(item));
+        if (ok is true)
+        {
+            await ThucHienAsync(DichVuDaoTao.LuuChuongTrinhDaoTaoAsync(item));
+            if (_thaoTacThanhCong && _locKy != KyHienThi[0]) _locKy = item.Semester;
+        }
     }
 
     private async Task MoHopThoaiPhanCongAsync(TeachingAssignment? pc)

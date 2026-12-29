@@ -107,6 +107,7 @@ CREATE TABLE dbo.ChiTietChuongTrinhDaoTao (
     Id                 INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
     NamHocId           INT NOT NULL REFERENCES dbo.NamHoc(Id) ON DELETE CASCADE,
     ChuongTrinhDaoTaoId INT NULL REFERENCES dbo.ChuongTrinhDaoTao(Id) ON DELETE CASCADE,
+    ThuTuTrongKy       INT           NOT NULL DEFAULT 0,
     LopHocId           INT NULL REFERENCES dbo.LopHoc(Id),
     MonHocId           INT NOT NULL REFERENCES dbo.MonHoc(Id),
     HocKy              NVARCHAR(20)  NOT NULL DEFAULT N'HK1',
@@ -121,6 +122,7 @@ GO
 
 IF OBJECT_ID(N'dbo.PhanCongGiangDay', N'U') IS NULL
 CREATE TABLE dbo.PhanCongGiangDay (
+    DaLuuTru           BIT           NOT NULL DEFAULT 0,
     Id                 INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
     NamHocId           INT NOT NULL REFERENCES dbo.NamHoc(Id) ON DELETE CASCADE,
     LopHocId           INT NOT NULL REFERENCES dbo.LopHoc(Id),

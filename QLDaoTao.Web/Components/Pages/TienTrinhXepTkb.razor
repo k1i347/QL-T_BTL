@@ -128,7 +128,7 @@
                 {
                     <RadzenRow Gap="0.5rem" class="rz-mb-3">
                         <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{_inputCheck.SoLopThamGia} lớp tham gia")" Style="width:100%;" /></RadzenColumn>
-                        <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{_inputCheck.SoLopCoCtk} lớp có CTK")" Style="width:100%;" /></RadzenColumn>
+                        <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{_inputCheck.SoLopCoCtk} lớp có chương trình năm")" Style="width:100%;" /></RadzenColumn>
                         <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@($"{_inputCheck.SoPhanCongNam} phân năm")" Style="width:100%;" /></RadzenColumn>
                         <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="BadgeStyle.Light" Text="@($"{_inputCheck.SoSuKienNghiChung} nghỉ chung")" Style="width:100%;" /></RadzenColumn>
                         <RadzenColumn Size="6" SizeSM="4"><RadzenBadge BadgeStyle="BadgeStyle.Light" Text="@($"{_inputCheck.SoSuKienNghiRieng} nghỉ riêng")" Style="width:100%;" /></RadzenColumn>
@@ -466,9 +466,9 @@
     private (string Label, string Href, string Icon)? TimNutKhacPhuc(string canhBao)
     {
         if (canhBao.Contains("CTK chưa chốt", StringComparison.OrdinalIgnoreCase))
-            return _isAdmin ? ("Đi chốt CTK", $"/training?tab=programs&termId={_termId}&focusUnlocked=true", "open_in_new") : null;
+            return _isAdmin ? ("Chốt chương trình năm", $"/training?tab=programs&termId={_termId}&focusUnlocked=true", "open_in_new") : null;
         if (canhBao.Contains("chưa có Chương trình đào tạo", StringComparison.OrdinalIgnoreCase))
-            return _isAdmin ? ("Thiết lập CTK", $"/training?tab=programs&termId={_termId}", "open_in_new") : null;
+            return _isAdmin ? ("Lập chương trình năm", $"/training?tab=programs&termId={_termId}", "open_in_new") : null;
         if (canhBao.Contains("Phân năm", StringComparison.OrdinalIgnoreCase))
             return _isAdmin ? ("Mở kế hoạch lớp", ThanhQuyTrinhLich.TaoDuongDan("/year-plan", _termId, _selectedPlan?.Id), "open_in_new") : null;
         if (canhBao.Contains("chưa phân công giáo viên", StringComparison.OrdinalIgnoreCase))

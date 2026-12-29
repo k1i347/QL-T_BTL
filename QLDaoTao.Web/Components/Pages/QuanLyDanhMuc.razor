@@ -1,7 +1,6 @@
 @page "/catalog"
 @attribute [Authorize(Roles = "Admin")]
 @inject DichVuQuanLyDanhMuc DichVuDanhMuc
-@inject DichVuTienTrinhVaKhaThi DichVuTienTrinh
 @inject DialogService Dialogs
 @inject NotificationService ThongBaoRadzen
 
@@ -63,23 +62,6 @@
             </Columns>
         </RadzenDataGrid>
 
-        <RadzenCard Variant="Variant.Outlined" class="rz-mt-3">
-            <RadzenText TextStyle="TextStyle.Subtitle1" Text="Quan hệ Lớp học (Ghép lớp học chung / Tách nhóm thực hành)" class="rz-mb-2" Style="margin-top:0; font-weight:700;" />
-            <RadzenRow Gap="0.6rem" AlignItems="AlignItems.End" class="rz-mb-2">
-                <RadzenColumn Size="12" SizeMD="4"><RadzenFormField Text="Lớp cha / Lớp ghép" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_danhSachLop" TextProperty="Code" ValueProperty="Id" @bind-Value="_qhMoi.ParentClassId" Style="width:100%;" /></RadzenFormField></RadzenColumn>
-                <RadzenColumn Size="12" SizeMD="4"><RadzenFormField Text="Lớp con / Nhóm tách" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="int" Data="@_danhSachLop" TextProperty="Code" ValueProperty="Id" @bind-Value="_qhMoi.ChildClassId" Style="width:100%;" /></RadzenFormField></RadzenColumn>
-                <RadzenColumn Size="8" SizeMD="2"><RadzenFormField Text="Kiểu quan hệ" Variant="Variant.Outlined" Style="width:100%;"><RadzenDropDown TValue="ClassRelationType" Data="@RelationTypeOptions" TextProperty="Label" ValueProperty="Value" @bind-Value="_qhMoi.RelationType" Style="width:100%;" /></RadzenFormField></RadzenColumn>
-                <RadzenColumn Size="4" SizeMD="2"><RadzenButton Text="Thêm" Icon="add" ButtonStyle="ButtonStyle.Primary" Style="width:100%;" Click="ThemQuanHeLopAsync" /></RadzenColumn>
-            </RadzenRow>
-            <RadzenDataGrid TItem="ClassRelation" Data="@_danhSachQuanHeLop" AllowPaging="true" PageSize="8" Density="Density.Compact" EmptyText="Chưa có quan hệ ghép/tách lớp.">
-                <Columns>
-                    <RadzenDataGridColumn TItem="ClassRelation" Title="Lớp cha"><Template Context="qh"><b>@qh.ParentClass?.Code</b></Template></RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="ClassRelation" Title="Kiểu"><Template Context="qh"><RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@qh.RelationType.ToLabel()" /></Template></RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="ClassRelation" Title="Lớp con"><Template Context="qh"><b>@qh.ChildClass?.Code</b></Template></RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="ClassRelation" Title="Thao tác" Width="90px"><Template Context="qh"><RadzenButton Text="Xóa" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Danger" Click="() => XoaQuanHeLopAsync(qh.Id)" /></Template></RadzenDataGridColumn>
-                </Columns>
-            </RadzenDataGrid>
-        </RadzenCard>
     }
     else if (_tabDangChon == 2)
     {
@@ -195,7 +177,6 @@
     private record EnumOpt<T>(T Value, string Label);
     private record StrOpt(string Value, string Label);
     private readonly List<EnumOpt<ClassType>> ClassTypeOptions = Enum.GetValues<ClassType>().Select(x => new EnumOpt<ClassType>(x, x.ToLabel())).ToList();
-    private readonly List<EnumOpt<ClassRelationType>> RelationTypeOptions = Enum.GetValues<ClassRelationType>().Select(x => new EnumOpt<ClassRelationType>(x, x.ToLabel())).ToList();
     private readonly List<EnumOpt<RoomType>> RoomTypeOptions = Enum.GetValues<RoomType>().Select(x => new EnumOpt<RoomType>(x, x.ToLabel())).ToList();
     private readonly List<StrOpt> ImportEntities = new()
     {
@@ -216,8 +197,6 @@
     private List<Teacher> _danhSachGiaoVien = new();
     private List<Subject> _danhSachMonHoc = new();
     private List<Room> _danhSachPhongHoc = new();
-    private List<ClassRelation> _danhSachQuanHeLop = new();
-    private ClassRelation _qhMoi = new();
 
     private int TongSoBanGhiTabHienTai => _tabDangChon switch
     {
@@ -235,7 +214,6 @@
         _danhSachGiaoVien = await DichVuDanhMuc.LayDanhSachGiaoVienAsync();
         _danhSachMonHoc = await DichVuDanhMuc.LayDanhSachMonHocAsync();
         _danhSachPhongHoc = await DichVuDanhMuc.LayDanhSachPhongHocAsync();
-        _danhSachQuanHeLop = await DichVuTienTrinh.LayDanhSachQuanHeLopAsync();
     }
 
     private IEnumerable<T> LocTheoTuKhoa<T>(List<T> ds, Func<T, string> fn)
@@ -255,8 +233,6 @@
         if (ok == true) await ThucHienAsync(action());
     }
 
-    private Task ThemQuanHeLopAsync() => ThucHienAsync(DichVuTienTrinh.LuuQuanHeLopAsync(_qhMoi));
-    private Task XoaQuanHeLopAsync(int id) => ThucHienAsync(DichVuTienTrinh.XoaQuanHeLopAsync(id));
 
     private Task MoHopThoaiThemMoiAsync() => _tabDangChon switch
     {

@@ -36,14 +36,15 @@ public class CurriculumFrameworkController(IDbContextFactory<UngDungDbContext> f
         if (!await db.Subjects.AnyAsync(s => s.Id == row.SubjectId))
             return BadRequest(KetQuaXuLy.Loi("Môn học không tồn tại."));
         var rows = Framework(db, row.MajorCode, row.CohortName);
-        if (await rows.AnyAsync(x => x.SemesterNumber == row.SemesterNumber &&
-            x.SubjectId == row.SubjectId && x.Id != row.Id))
-            return BadRequest(KetQuaXuLy.Loi("Môn này đã có trong học kỳ đã chọn."));
+        if (await rows.AnyAsync(x => x.SubjectId == row.SubjectId && x.Id != row.Id))
+            return BadRequest(KetQuaXuLy.Loi("Môn này đã có trong khung toàn khóa."));
         if (row.Id == 0) db.MonChuongTrinhKhung.Add(row);
         else
         {
             var existing = await rows.SingleOrDefaultAsync(x => x.Id == row.Id);
             if (existing is null) return NotFound(KetQuaXuLy.Loi("Không tìm thấy môn trong khung đã chọn."));
+            if (existing.SubjectId != row.SubjectId && await InUse(db, existing))
+                return BadRequest(KetQuaXuLy.Loi("Không thể đổi mã môn đã phân bổ. Hãy thêm môn mới."));
             db.Entry(existing).CurrentValues.SetValues(row);
         }
         await db.SaveChangesAsync();
@@ -62,11 +63,108 @@ public class CurriculumFrameworkController(IDbContextFactory<UngDungDbContext> f
         var existing = await db.MonChuongTrinhKhung.FindAsync(id);
         if (existing is not null)
         {
+            if (await InUse(db, existing))
+                return BadRequest(KetQuaXuLy.Loi("Môn đang có trong chương trình năm. Giữ môn trong khung để bảo toàn chương trình đã lập."));
             db.MonChuongTrinhKhung.Remove(existing);
             await db.SaveChangesAsync();
         }
         await tx.CommitAsync();
         return Ok(KetQuaXuLy.Ok("Đã xóa môn khỏi chương trình khung."));
+    }
+
+    private static Task<bool> InUse(UngDungDbContext db, MonChuongTrinhKhung row)
+        => db.CurriculumItems.AnyAsync(i => i.SubjectId == row.SubjectId &&
+            i.TrainingProgram!.MajorCode == row.MajorCode && i.TrainingProgram.CohortName == row.CohortName);
+
+    [HttpGet("allocations")]
+    public async Task<List<ViTriMonNam>> Allocations(string majorCode, string cohortName)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return await db.CurriculumItems.Where(i => i.TrainingProgram!.MajorCode == majorCode &&
+            i.TrainingProgram.CohortName == cohortName && i.TrainingProgram.IsActive)
+            .OrderBy(i => i.AcademicTerm!.StartDate).ThenBy(i => i.Semester)
+            .Select(i => new ViTriMonNam(i.SubjectId, i.TrainingProgramId!.Value, i.AcademicTermId,
+                i.AcademicTerm!.AcademicYear, i.Semester, i.TrainingProgram!.VersionName)).ToListAsync();
+    }
+
+    [HttpPost("allocate")]
+    public async Task<IActionResult> Allocate(PhanBoMonNam req)
+    {
+        var major = Normalize(req.MajorCode);
+        var cohort = Normalize(req.CohortName);
+        if (req.Semester is not ("HK1" or "HK2" or "Cả năm") || req.FrameworkIds.Count == 0 ||
+            major.Length is 0 or > 30 || cohort.Length is 0 or > 30)
+            return BadRequest(KetQuaXuLy.Loi("Chọn ngành, khóa, học kỳ và môn cần phân bổ."));
+        await using var db = await factory.CreateDbContextAsync();
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        await LockFramework(db, major, cohort);
+        var term = await db.AcademicTerms.FindAsync(req.TermId);
+        var group = await db.ClassGroups.FirstOrDefaultAsync(c => c.ClassType == ClassType.Thuong &&
+            c.MajorCode == major && c.CohortName == cohort);
+        if (term == null || group == null || term.StartDate.Year < group.CohortYear)
+            return BadRequest(KetQuaXuLy.Loi("Chọn lớp và năm học từ năm nhập học của khóa."));
+        var programs = db.TrainingPrograms.Where(p => p.AcademicTermId == req.TermId &&
+            p.MajorCode == major && p.CohortName == cohort && p.IsActive);
+        var program = await programs.Include(p => p.Items).SingleOrDefaultAsync(p => p.Id == req.ProgramId);
+        if (program == null)
+        {
+            if (req.ProgramId.HasValue || await programs.AnyAsync())
+                return BadRequest(KetQuaXuLy.Loi("Chương trình năm đã thay đổi. Tải lại rồi chọn phiên bản cần bổ sung."));
+            program = new TrainingProgram { AcademicTermId = req.TermId, MajorCode = major,
+                MajorName = group.MajorName, CohortName = cohort, Code = $"CTN {cohort} – {major}",
+                VersionName = $"Năm học {term.AcademicYear}", IsActive = true, IsLocked = false };
+            db.TrainingPrograms.Add(program);
+        }
+        if (program.IsLocked)
+            return BadRequest(KetQuaXuLy.Loi("Chương trình năm đã chốt. Mở chốt trước khi bổ sung môn."));
+        var rows = await Framework(db, major, cohort).Where(r => req.FrameworkIds.Contains(r.Id)).ToListAsync();
+        if (rows.Select(r => r.SubjectId).Distinct().Count() != req.FrameworkIds.Count ||
+            rows.Any(r => program.Items.Any(i => i.SubjectId == r.SubjectId)))
+            return BadRequest(KetQuaXuLy.Loi("Có môn trùng, đã phân bổ trong năm hoặc không thuộc khung. Hãy kiểm tra lại."));
+        var subjectIds = rows.Select(r => r.SubjectId).ToArray();
+        var credits = await db.Subjects.Where(x => subjectIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Credits);
+        var order = NormalizeOrder(program, req.Semester).Count;
+        foreach (var id in req.FrameworkIds)
+        {
+            var row = rows.Single(x => x.Id == id);
+            program.Items.Add(new CurriculumItem {
+                AcademicTermId = req.TermId, Semester = req.Semester, SubjectId = row.SubjectId,
+                Credits = credits[row.SubjectId], SortOrder = ++order, PlannedTotalPeriods = row.TotalPeriods,
+                PeriodsPerWeek = row.PeriodsPerWeek, RoomType = row.RoomType
+            });
+        }
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return Ok(KetQuaXuLy.Ok($"Đã thêm {rows.Count} môn vào {req.Semester} năm {term.AcademicYear}. Mở chương trình năm để chỉnh chi tiết và chốt."));
+    }
+
+    private static List<CurriculumItem> NormalizeOrder(TrainingProgram program, string semester)
+    {
+        string Key(string value) => value == "CaNam" ? "Cả năm" : value;
+        var items = program.Items.Where(i => Key(i.Semester) == Key(semester))
+            .OrderBy(i => i.SortOrder).ThenBy(i => i.Id).ToList();
+        for (int i = 0; i < items.Count; i++) items[i].SortOrder = i + 1;
+        return items;
+    }
+
+    [HttpPost("reorder")]
+    public async Task<IActionResult> Reorder(XepThuTuMon req)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        var program = await db.TrainingPrograms.Include(p => p.Items).SingleOrDefaultAsync(p => p.Id == req.ProgramId);
+        var item = program?.Items.FirstOrDefault(i => i.Id == req.ItemId);
+        if (program == null || item == null || program.IsLocked || req.Direction is not (-1 or 1))
+            return BadRequest(KetQuaXuLy.Loi("Chọn một môn thuộc chương trình năm đang mở."));
+        var items = NormalizeOrder(program, item.Semester);
+        var index = items.IndexOf(item) + req.Direction;
+        if (index < 0 || index >= items.Count)
+            return BadRequest(KetQuaXuLy.Loi("Môn đã ở đầu hoặc cuối học kỳ."));
+        var other = items[index];
+        (item.SortOrder, other.SortOrder) = (other.SortOrder, item.SortOrder);
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return Ok(KetQuaXuLy.Ok("Đã lưu thứ tự môn trong học kỳ."));
     }
 
     [HttpGet("annual-preview")]

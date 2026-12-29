@@ -116,7 +116,8 @@ public class DichVuDaoTaoVaRangBuoc
             .Include(hangMuc => hangMuc.Subject).ThenInclude(mon => mon!.Department)
             .Where(hangMuc => hangMuc.AcademicTermId == maNamHoc)
             .OrderBy(hangMuc => hangMuc.Semester)
-            .ThenBy(hangMuc => hangMuc.Subject!.Code)
+            .ThenBy(hangMuc => hangMuc.SortOrder)
+            .ThenBy(hangMuc => hangMuc.Id)
             .ToListAsync();
     }
 
@@ -127,12 +128,22 @@ public class DichVuDaoTaoVaRangBuoc
 
         await using var csdl = await _nhaMayDb.CreateDbContextAsync();
         await using var tx = await csdl.Database.BeginTransactionAsync();
+        if (hangMucDaoTao.Semester is not ("HK1" or "HK2" or "Cả năm" or "CaNam"))
+            return KetQuaXuLy.Loi("Chọn HK1, HK2 hoặc Cả năm.");
         if (hangMucDaoTao.Id != 0)
         {
             var original = await csdl.CurriculumItems.AsNoTracking().FirstOrDefaultAsync(x => x.Id == hangMucDaoTao.Id);
             if (original is null) return KetQuaXuLy.Loi("Không tìm thấy học phần.");
             if (original.TrainingProgramId.HasValue && await csdl.TrainingPrograms.AnyAsync(x => x.Id == original.TrainingProgramId && x.IsLocked))
                 return KetQuaXuLy.Loi("Học phần gốc thuộc chương trình đã chốt.");
+            if (original.Semester != hangMucDaoTao.Semester)
+            {
+                var last = await csdl.CurriculumItems.Where(x => x.TrainingProgramId == original.TrainingProgramId &&
+                    x.AcademicTermId == original.AcademicTermId && x.Semester == hangMucDaoTao.Semester)
+                    .MaxAsync(x => (int?)x.SortOrder);
+                hangMucDaoTao.SortOrder = (last ?? 0) + 1;
+            }
+            else hangMucDaoTao.SortOrder = original.SortOrder;
             if (original.AcademicTermId != hangMucDaoTao.AcademicTermId)
                 return KetQuaXuLy.Loi("Không được chuyển học phần sang năm học khác.");
         }
@@ -150,6 +161,17 @@ public class DichVuDaoTaoVaRangBuoc
                 hm.Id != hangMucDaoTao.Id);
             if (biTrungMon)
                 return KetQuaXuLy.Loi("Môn học này đã có trong chương trình đào tạo đang chọn.");
+            if (!await csdl.MonChuongTrinhKhung.AnyAsync(r => r.MajorCode == ctKhoa.MajorCode &&
+                r.CohortName == ctKhoa.CohortName && r.SubjectId == hangMucDaoTao.SubjectId))
+            {
+                if (hangMucDaoTao.PeriodsPerWeek > 48)
+                    return KetQuaXuLy.Loi("Số tiết mỗi tuần không được vượt quá 48.");
+                csdl.MonChuongTrinhKhung.Add(new MonChuongTrinhKhung {
+                    MajorCode = ctKhoa.MajorCode, CohortName = ctKhoa.CohortName, SubjectId = hangMucDaoTao.SubjectId,
+                    TotalPeriods = hangMucDaoTao.PlannedTotalPeriods, PeriodsPerWeek = hangMucDaoTao.PeriodsPerWeek,
+                    RoomType = hangMucDaoTao.RoomType, SemesterNumber = hangMucDaoTao.Semester == "HK2" ? 2 : 1
+                });
+            }
         }
 
         hangMucDaoTao.TrainingProgram = null;
@@ -183,6 +205,14 @@ public class DichVuDaoTaoVaRangBuoc
                 {
                     if (phanCong.IsYearPlanLocked || await DichVuTienTrinhVaKhaThi.PhanCongDaKhoaAsync(csdl, phanCong.AcademicTermId, phanCong.ClassGroupId))
                         return KetQuaXuLy.Loi("Phân công liên quan đã khóa. Hãy mở khóa trước khi sửa CTK.");
+                    if ((phanCong.Semester != hangMucDaoTao.Semester || phanCong.TotalPeriods != hangMucDaoTao.PlannedTotalPeriods ||
+                        phanCong.RequiredRoomType != hangMucDaoTao.RoomType || phanCong.PeriodsPerWeek != hangMucDaoTao.PeriodsPerWeek) &&
+                        await csdl.ScheduleSlots.AnyAsync(s => s.TimetableVersion!.AcademicTermId == phanCong.AcademicTermId &&
+                            s.TimetableVersion.Status != TimetableStatus.Archived && s.ClassGroupId == phanCong.ClassGroupId && s.SubjectId == phanCong.SubjectId))
+                        return KetQuaXuLy.Loi("Học phần đã có lịch. Kiểm tra lịch trước khi đổi học kỳ hoặc thời lượng.");
+                    if (phanCong.Semester != hangMucDaoTao.Semester)
+                        phanCong.PreferredPhase = hangMucDaoTao.Semester == "HK2" ? 5 : 1;
+                    phanCong.Semester = hangMucDaoTao.Semester;
                     phanCong.TotalPeriods = hangMucDaoTao.PlannedTotalPeriods;
                     phanCong.PeriodsPerWeek = hangMucDaoTao.PeriodsPerWeek;
                     phanCong.RequiredRoomType = hangMucDaoTao.RoomType;

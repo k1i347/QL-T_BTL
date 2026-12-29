@@ -77,7 +77,8 @@ FROM dbo.PhanCongGiangDay pc
 INNER JOIN dbo.NamHoc nh   ON pc.NamHocId = nh.Id
 INNER JOIN dbo.LopHoc lop  ON pc.LopHocId = lop.Id
 INNER JOIN dbo.MonHoc mon  ON pc.MonHocId = mon.Id
-INNER JOIN dbo.GiaoVien gv ON pc.GiaoVienId = gv.Id;
+INNER JOIN dbo.GiaoVien gv ON pc.GiaoVienId = gv.Id
+WHERE pc.DaLuuTru = 0;
 GO
 
 CREATE OR ALTER VIEW dbo.vw_ThongKeTaiGiangDay

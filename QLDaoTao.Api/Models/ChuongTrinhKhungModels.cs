@@ -22,3 +22,8 @@ public record XemTruocChuongTrinhNam(int FirstSemester, int? IntakeYear, List<st
     List<DongChuongTrinhNam> Items, string? Error = null);
 public record ChotChuongTrinhNamDto(int TermId, string MajorCode, string CohortName,
     int FirstSemester, List<DongChuongTrinhNam> Items);
+
+public record PhanBoMonNam(int TermId, string MajorCode, string CohortName, int? ProgramId,
+    string Semester, List<int> FrameworkIds);
+public record XepThuTuMon(int ProgramId, int ItemId, int Direction);
+public record ViTriMonNam(int SubjectId, int ProgramId, int TermId, string AcademicYear, string Semester, string Version);

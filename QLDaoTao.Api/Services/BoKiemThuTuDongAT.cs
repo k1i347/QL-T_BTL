@@ -189,12 +189,16 @@ public static class BoKiemThuTuDongAT
             var edit = new DieuChinhLich(nhaMayDb,dichVuXepLich,boCungCapDichVu.GetRequiredService<BoKiemTraXungDotLich>());
             var draftId=await edit.MoBanSua(banCongBoTruoc.Id,maDaoTao);
             var draftData=await dichVuTraCuu.LayDuLieuThoiKhoaBieuNamAsync(namHoc.Id,maPhienBanCuThe:draftId);
-            var exam=draftData.DanhSachBuoiHoc.First(s=>s.IsExam);
             var ctx=await dichVuXepLich.XayDungBoiCanhXepLichAsync(namHoc.Id);
             var rules=boCungCapDichVu.GetRequiredService<BoKiemTraXungDotLich>();
-            var move=ctx.DanhMucPhongHoc.Keys.Where(r=>r!=exam.RoomId)
-                .Select(r=>new DichDen(exam.Id,exam.Revision,exam.WeekNumber,exam.DayOfWeek,exam.StartPeriod,r))
-                .First(m=>!rules.KiemTraMotBuoiHoc(DieuChinhLich.Chuyen(exam,m,ctx),draftData.DanhSachBuoiHoc,ctx).CoXungDotCung);
+            // Chọn ca có phòng thay thế hợp lệ, không giả định ca thi đầu tiên luôn còn phòng.
+            var (exam, move) = (from candidate in draftData.DanhSachBuoiHoc
+                where candidate.IsExam && !candidate.IsLocked
+                from room in ctx.DanhMucPhongHoc.Keys
+                where room != candidate.RoomId
+                let dest = new DichDen(candidate.Id, candidate.Revision, candidate.WeekNumber, candidate.DayOfWeek, candidate.StartPeriod, room)
+                where !rules.KiemTraMotBuoiHoc(DieuChinhLich.Chuyen(candidate, dest, ctx), draftData.DanhSachBuoiHoc, ctx).CoXungDotCung
+                select (candidate, dest)).First();
             var day=DieuChinhLich.Ngay(namHoc,move.Week,move.Day);
             await using(var db=await nhaMayDb.CreateDbContextAsync())
             {
@@ -865,7 +869,8 @@ public static class BoKiemThuTuDongAT
             var publishedAt35 = await dichVuQuyTrinh.LayPhienBanDaCongBoAsync(namHoc.Id);
             var candidateSlots = (publishedAt35?.Slots ?? new List<ScheduleSlot>())
                 .Where(s => !s.IsExam && s.Status == SlotStatus.Active)
-                .Where(s => !s.IsLocked)
+                .Where(s => !s.IsLocked && DieuChinhLich.Ngay(namHoc, s.WeekNumber, s.DayOfWeek).Date > DateTime.Today)
+                .OrderByDescending(s => s.WeekNumber)
                 .Take(12)
                 .ToList();
             var allRoomsAvail = new List<Room>();
@@ -1026,7 +1031,8 @@ public static class BoKiemThuTuDongAT
                 $"2 giám thị={examHasTwoProctors} ({examSlots.Count} ca); Ẩn hội trường chưa công bố={(draftOnlyCheck is null)}; Chặn tách lớp đã có lịch={splitWithSlotsOk}; JSON RT={jsonRtOk}."));
 
             // AT38: Học viên đổi lịch thi + mượn phòng, Khoa tự gửi qua Cấp 1, chặn lớp khác & đếm phiếu chờ Cấp 2
-            var examOwn = examSlots.FirstOrDefault(e => e.ClassGroupId == maLop1) ?? examSlots.FirstOrDefault();
+            var examOwn = examSlots.Where(e => e.ClassGroupId == maLop1 && !e.IsLocked)
+                .OrderByDescending(e => e.WeekNumber).FirstOrDefault();
             var examOther = examSlots.FirstOrDefault(e => e.ClassGroupId != maLop1);
             int svUserId = maDaoTao;
             await using (var csdl = await nhaMayDb.CreateDbContextAsync())
@@ -2477,6 +2483,7 @@ public static class BoKiemThuTuDongAT
                     $"CTK Locked: AdminSave={rAdmin.ThanhCong}, KhoaSave={rKhoa.ThanhCong}."));
             }
 
+            await KiemThuKeHoachLop.ChayAsync(nhaMayDb, maDaoTao, danhSachKetQua);
             int soCaThatBai = 0;
             Console.WriteLine($"=== KẾT QUẢ KIỂM THỬ NGHIỆM THU SQL SERVER ({danhSachKetQua.Count} ca) ===");
             foreach (var (maCaTest, dat, chiTiet) in danhSachKetQua)

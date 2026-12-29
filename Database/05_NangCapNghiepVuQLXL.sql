@@ -220,3 +220,8 @@ BEGIN
         CONSTRAINT UQ_MonChuongTrinhKhung UNIQUE (MajorCode, CohortName, SemesterNumber, SubjectId)
     );
 END;
+
+IF COL_LENGTH('dbo.PhanCongGiangDay', 'DaLuuTru') IS NULL
+    ALTER TABLE dbo.PhanCongGiangDay ADD DaLuuTru bit NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.ChiTietChuongTrinhDaoTao', 'ThuTuTrongKy') IS NULL
+    ALTER TABLE dbo.ChiTietChuongTrinhDaoTao ADD ThuTuTrongKy int NOT NULL DEFAULT 0;

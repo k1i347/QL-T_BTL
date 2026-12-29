@@ -6,6 +6,7 @@
 @inject NotificationService Notify
 @inject DialogService Dialogs
 @inject NavigationManager Nav
+@inject ApiClient Api
 
 <PageTitle>Kế hoạch lớp</PageTitle>
 
@@ -21,7 +22,11 @@
 
 @if (!string.IsNullOrEmpty(_msg))
 {
-    <RadzenAlert AlertStyle="@(_ok ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => _msg = string.Empty" Shade="Shade.Lighter" class="rz-mb-3">@_msg</RadzenAlert>
+    <RadzenAlert AlertStyle="@(_ok ? AlertStyle.Success : AlertStyle.Danger)" Variant="Variant.Flat" AllowClose="true" Close="() => { _msg = string.Empty; }" Shade="Shade.Lighter" class="rz-mb-3">
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" JustifyContent="JustifyContent.SpaceBetween" Wrap="FlexWrap.Wrap" Gap="0.5rem">
+            <span>@_msg</span>
+        </RadzenStack>
+    </RadzenAlert>
 }
 
 <ThanhQuyTrinhLich BuocHienTai="2" BuocTienDo="@((int?)_plans.FirstOrDefault(p => p.Id == _planId)?.CurrentStep ?? 0)" TermId="_termId" PlanId="_planId" PlanName="@_plans.FirstOrDefault(p => p.Id == _planId)?.Name" />
@@ -43,9 +48,23 @@
 <RadzenRow Gap="1rem" class="rz-mb-3">
     <RadzenColumn Size="12" SizeLG="6">
         <RadzenCard Variant="Variant.Outlined" Style="height:100%;">
-            <RadzenText TextStyle="TextStyle.H6" Text="Ghép lớp học chung (Triết, Ngoại ngữ, Quân sự...)" class="rz-mb-3" Style="margin-top:0;" />
+            <RadzenText TextStyle="TextStyle.H6" Text="Ghép lớp học chung" class="rz-mb-3" Style="margin-top:0;" />
             <RadzenStack Gap="0.7rem">
                 <RadzenRow Gap="0.6rem">
+                    <RadzenColumn Size="12">
+                        <RadzenFormField Text="Các lớp con tham gia (≥ 2 lớp)" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenDropDown TValue="IEnumerable<int>" Data="@(_classes.Where(x => x.ClassType == ClassType.Thuong).ToList())" TextProperty="Code" ValueProperty="Id" Value="@_mergeClassIds" ValueChanged="OnMergeClassesChanged" Multiple="true" AllowClear="true" Chips="true" Style="width:100%;">
+                                <Template Context="c">@c.Code (@c.StudentCount HV)</Template>
+                            </RadzenDropDown>
+                        </RadzenFormField>
+                    </RadzenColumn>
+                    <RadzenColumn Size="12">
+                        <RadzenFormField Text="Các môn học chung cần gộp" Variant="Variant.Outlined" Style="width:100%;">
+                            <RadzenDropDown TValue="IEnumerable<int>" Data="@MergeSubjects" Disabled="@(_mergeClassIds.Count() < 2)" TextProperty="ShortCode" ValueProperty="Id" Value="@_mergeSubjectIds" ValueChanged="@((IEnumerable<int> values) => _mergeSubjectIds = values?.ToList() ?? [])" Multiple="true" AllowClear="true" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Chips="true" Style="width:100%;">
+                                <Template Context="s">@s.ShortCode - @s.Name</Template>
+                            </RadzenDropDown>
+                        </RadzenFormField>
+                    </RadzenColumn>
                     <RadzenColumn Size="12" SizeSM="5">
                         <RadzenFormField Text="Mã lớp ghép" Variant="Variant.Outlined" Style="width:100%;">
                             <RadzenTextBox Value="@_mergeCode" ValueChanged="OnMergeCodeChanged" Placeholder="D56.B8_B10.CHUNG" Style="width:100%;" />
@@ -56,29 +75,20 @@
                             <RadzenTextBox Value="@_mergeName" ValueChanged="OnMergeNameChanged" Placeholder="Lớp ghép B8 + B10" Style="width:100%;" />
                         </RadzenFormField>
                     </RadzenColumn>
-                    <RadzenColumn Size="12">
-                        <RadzenFormField Text="Các lớp con tham gia (≥ 2 lớp)" Variant="Variant.Outlined" Style="width:100%;">
-                            <RadzenDropDown TValue="IEnumerable<int>" Data="@(_classes.Where(x => x.ClassType == ClassType.Thuong).ToList())" TextProperty="Code" ValueProperty="Id" Value="@_mergeClassIds" ValueChanged="OnMergeClassesChanged" Multiple="true" AllowClear="true" Chips="true" Style="width:100%;">
-                                <Template Context="c">@c.Code (@c.StudentCount HV)</Template>
-                            </RadzenDropDown>
-                        </RadzenFormField>
-                    </RadzenColumn>
-                    <RadzenColumn Size="12">
-                        <RadzenFormField Text="Các môn học chung cần gộp" Variant="Variant.Outlined" Style="width:100%;">
-                            <RadzenDropDown TValue="IEnumerable<int>" Data="@_subjects" TextProperty="ShortCode" ValueProperty="Id" @bind-Value="_mergeSubjectIds" Multiple="true" AllowClear="true" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Chips="true" Style="width:100%;">
-                                <Template Context="s">@s.ShortCode - @s.Name</Template>
-                            </RadzenDropDown>
-                        </RadzenFormField>
-                    </RadzenColumn>
                 </RadzenRow>
-                <RadzenButton Text="Tạo lớp ghép & Gộp kế hoạch" Icon="merge" ButtonStyle="ButtonStyle.Primary" IsBusy="_busy" Click="ThucHienGhepLopAsync" Style="align-self:flex-start;" />
+                @if (_mergeClassIds.Count() >= 2)
+                {
+                    <div><b>@MergedSize học viên</b> · @(MergeSubjects.Count == 0 ? "Chưa có môn chung. Kiểm tra kế hoạch của từng lớp." : $"{MergeSubjects.Count} môn có trong kế hoạch của tất cả lớp đã chọn.")</div>
+                }
+                else { <div>Chọn ít nhất hai lớp rồi chọn môn học chung. Các môn khác vẫn học theo lớp gốc.</div> }
+                <RadzenButton Text="Xem trước ghép lớp" Disabled="@(!_mergeSubjectIds.Any())" Icon="merge" IsBusy="_busy" Click="ThucHienGhepLopAsync" Style="align-self:flex-start;" />
             </RadzenStack>
         </RadzenCard>
     </RadzenColumn>
 
     <RadzenColumn Size="12" SizeLG="6">
         <RadzenCard Variant="Variant.Outlined" Style="height:100%;">
-            <RadzenText TextStyle="TextStyle.H6" Text="Tách lớp thực hành / Tin học / Ngoại ngữ" class="rz-mb-3" Style="margin-top:0;" />
+            <RadzenText TextStyle="TextStyle.H6" Text="Tách lớp thành nhóm" class="rz-mb-3" Style="margin-top:0;" />
             <RadzenStack Gap="0.7rem">
                 <RadzenRow Gap="0.6rem">
                     <RadzenColumn Size="12" SizeSM="4">
@@ -90,7 +100,7 @@
                     </RadzenColumn>
                     <RadzenColumn Size="12" SizeSM="5">
                         <RadzenFormField Text="Môn học cần tách" Variant="Variant.Outlined" Style="width:100%;">
-                            <RadzenDropDown TValue="int" Data="@SplitSubjectOptions.ToList()" TextProperty="ShortCode" ValueProperty="Id" @bind-Value="_splitSubjectId" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Style="width:100%;">
+                            <RadzenDropDown TValue="int" Data="@SplitSubjectOptions.ToList()" Disabled="@(_splitParentId == 0)" TextProperty="ShortCode" ValueProperty="Id" @bind-Value="_splitSubjectId" AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" Style="width:100%;">
                                 <Template Context="s">@s.ShortCode - @s.Name</Template>
                             </RadzenDropDown>
                         </RadzenFormField>
@@ -102,9 +112,14 @@
                     </RadzenColumn>
                 </RadzenRow>
                 <RadzenAlert AlertStyle="AlertStyle.Info" Variant="Variant.Flat" AllowClose="false" Shade="Shade.Lighter">
-                    Hệ thống tự động tạo <code>MãLớp.1</code>, <code>MãLớp.2</code>, chia đều sĩ số và gắn bảng <b>QuanHeLop</b> chống trùng với lớp gốc (các nhóm tách có thể học song song).
+                    Mỗi nhóm học đủ số tiết của môn. Nếu chỉ tách phần thực hành, hãy khai báo học phần thực hành riêng.
+                    @if (_splitParentId > 0)
+                    {
+                        <div><b>@GroupSummary</b></div>
+                        @if (!SplitSubjectOptions.Any()) { <div>Lớp chưa có môn để tách. Kiểm tra kế hoạch lớp.</div> }
+                    }
                 </RadzenAlert>
-                <RadzenButton Text="Tách lớp thực hành" Icon="call_split" ButtonStyle="ButtonStyle.Primary" IsBusy="_busy" Click="ThucHienTachLopAsync" Style="align-self:flex-start;" />
+                <RadzenButton Text="Xem trước tách lớp" Disabled="@(_splitSubjectId <= 0)" Icon="call_split" ButtonStyle="ButtonStyle.Primary" IsBusy="_busy" Click="ThucHienTachLopAsync" Style="align-self:flex-start;" />
             </RadzenStack>
         </RadzenCard>
     </RadzenColumn>
@@ -221,6 +236,20 @@
 
     private string _msg = "";
     private bool _ok;
+    private int MergedSize => _classes.Where(c => _mergeClassIds.Contains(c.Id)).Sum(c => c.StudentCount);
+    private List<Subject> MergeSubjects = [];
+    private List<Subject> CommonSubjects() => _mergeClassIds.Count() < 2 ? [] : _subjects.Where(s =>
+        _mergeClassIds.All(id => _assignments.Any(a => a.ClassGroupId == id && a.SubjectId == s.Id))).ToList();
+    private string GroupSummary
+    {
+        get
+        {
+            var c = _classes.FirstOrDefault(c => c.Id == _splitParentId);
+            if (c == null || _splitCount is < 2 or > 6 || c.StudentCount < _splitCount) return "Kiểm tra lại số nhóm (2–6) và sĩ số.";
+            return string.Join(" · ", Enumerable.Range(1, _splitCount).Select(i =>
+                $"{c.Code}.{i} ({c.StudentCount / _splitCount + (i <= c.StudentCount % _splitCount ? 1 : 0)} HV)"));
+        }
+    }
 
     private List<ClassOpt> ClassFilterOptions =>
         new List<ClassOpt> { new(0, "-- Tất cả các lớp --") }
@@ -234,9 +263,9 @@
     {
         get
         {
-            if (_splitParentId <= 0) return _subjects;
+            if (_splitParentId <= 0) return [];
             var ids = _assignments.Where(a => a.ClassGroupId == _splitParentId).Select(a => a.SubjectId).ToHashSet();
-            return ids.Count > 0 ? _subjects.Where(s => ids.Contains(s.Id)) : _subjects;
+            return _subjects.Where(s => ids.Contains(s.Id));
         }
     }
 
@@ -256,6 +285,7 @@
 
     private async Task KhiDoiNamHocAsync()
     {
+        _msg = "";
         _theoDot = null;
         _plans = await DichVuTienTrinh.LayDanhSachDotAsync(_termId);
         await KhiDoiPhamViAsync();
@@ -263,6 +293,7 @@
 
     private Task KhiDoiPhamViAsync()
     {
+        _msg = "";
         _planId = null;
         return TaiDuLieuAsync();
     }
@@ -270,14 +301,18 @@
     private async Task TaiDuLieuAsync()
     {
         _filterClassId = _splitParentId = _splitSubjectId = 0;
+        _mergeCode = _mergeName = "";
+        _customMergeCode = _customMergeName = false;
         _mergeClassIds = Array.Empty<int>();
         _mergeSubjectIds = Array.Empty<int>();
+        MergeSubjects = [];
         _classes = await DichVuDanhMuc.LayDanhSachLopHocAsync();
         _subjects = await DichVuDanhMuc.LayDanhSachMonHocAsync();
         _assignments = await DichVuDaoTao.LayDanhSachPhanCongAsync(_termId);
         if (_theoDot == true && _plans.FirstOrDefault(p => p.Id == _planId) is { } plan)
         {
-            var ids = System.Text.Json.JsonSerializer.Deserialize<List<int>>(plan.ClassIdsJson) ?? new();
+            var ids = await Api.GetAsync<List<int>>($"api/workflow/plans/{plan.Id}/classes?termId={_termId}")
+                ?? System.Text.Json.JsonSerializer.Deserialize<List<int>>(plan.ClassIdsJson) ?? new();
             _classes = _classes.Where(c => ids.Contains(c.Id)).ToList();
             _assignments = _assignments.Where(a => ids.Contains(a.ClassGroupId)).ToList();
         }
@@ -300,19 +335,25 @@
 
     private void OnMergeClassesChanged(IEnumerable<int> vals)
     {
+        _msg = "";
         _mergeClassIds = vals?.ToList() ?? new List<int>();
         var selected = _classes.Where(c => _mergeClassIds.Contains(c.Id)).OrderBy(c => c.Code).ToList();
+        MergeSubjects = CommonSubjects();
+        _mergeSubjectIds = _mergeSubjectIds.Intersect(MergeSubjects.Select(x => x.Id)).ToList();
         if (!_customMergeCode)
             _mergeCode = selected.Count >= 2 ? $"{string.Join("_", selected.Select(c => c.Code))}.CHUNG" : "";
+        if (!_customMergeCode && _mergeCode.Length > 30)
+            _mergeCode = "G-" + string.Join("-", selected.Select(c => c.Id));
         if (!_customMergeName)
             _mergeName = selected.Count >= 2 ? $"Lớp ghép {string.Join(" + ", selected.Select(c => c.Code))}" : "";
     }
 
     private void OnSplitParentChanged(object val)
     {
+        _msg = "";
         _splitParentId = val is int id ? id : 0;
         var validSubIds = _assignments.Where(a => a.ClassGroupId == _splitParentId).Select(a => a.SubjectId).ToHashSet();
-        if (_splitSubjectId > 0 && validSubIds.Count > 0 && !validSubIds.Contains(_splitSubjectId))
+        if (_splitSubjectId > 0 && !validSubIds.Contains(_splitSubjectId))
             _splitSubjectId = 0;
     }
 
@@ -342,51 +383,91 @@
         finally { _busy = false; }
     }
 
-    private async Task ThucHienGhepLopAsync()
-    {
-        if (_busy) return;
-        var cIds = _mergeClassIds.ToList();
-        var sIds = _mergeSubjectIds.ToList();
-        if (cIds.Count < 2) { _ok = false; _msg = "Vui lòng chọn ít nhất 2 lớp con tham gia ghép."; return; }
-        if (sIds.Count == 0) { _ok = false; _msg = "Vui lòng chọn ít nhất 1 môn học chung cần gộp."; return; }
-        if (string.IsNullOrWhiteSpace(_mergeCode) || string.IsNullOrWhiteSpace(_mergeName))
-        { _ok = false; _msg = "Vui lòng nhập Mã lớp ghép và Tên lớp ghép."; return; }
-        _busy = true;
-        try
-        {
-            var rows = _assignments.Where(a => cIds.Contains(a.ClassGroupId) && sIds.Contains(a.SubjectId));
-            if (await Dialogs.Confirm(TomTatAnhHuong(rows), "Xác nhận ghép lớp",
-                new ConfirmOptions { OkButtonText = "Ghép lớp", CancelButtonText = "Hủy" }) != true) return;
-            var res = await DichVuTienTrinh.GhepLopHocChungAsync(new GhepLopHocChungDto(_termId, cIds, sIds, _mergeCode, _mergeName));
-            _ok = res.ThanhCong; _msg = res.ThongBao;
-            Notify.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error, "Ghép lớp", _msg);
-            if (_ok)
-            {
-                _mergeClassIds = Enumerable.Empty<int>();
-                _mergeSubjectIds = Enumerable.Empty<int>();
-                _mergeCode = ""; _mergeName = "";
-                _customMergeCode = _customMergeName = false;
-                await TaiDuLieuAsync();
-            }
-        }
-        finally { _busy = false; }
-    }
+    private Task ThucHienGhepLopAsync() => XemVaLuuAsync(true);
+    private Task ThucHienTachLopAsync() => XemVaLuuAsync(false);
 
-    private async Task ThucHienTachLopAsync()
+    private async Task XemVaLuuAsync(bool merge)
     {
         if (_busy) return;
-        if (_splitParentId <= 0) { _ok = false; _msg = "Vui lòng chọn Lớp gốc cần tách."; return; }
-        if (_splitSubjectId <= 0) { _ok = false; _msg = "Vui lòng chọn Môn học cần tách nhóm."; return; }
+        var classes = merge ? _mergeClassIds.ToList() : new List<int> { _splitParentId };
+        var subjects = merge ? _mergeSubjectIds.ToList() : new List<int> { _splitSubjectId };
+        var term = _termId;
+        var plan = _theoDot == true ? _planId : null;
+        var code = _mergeCode.Trim();
+        var name = _mergeName.Trim();
+        var count = _splitCount;
+        _msg = "";
+        _ok = false;
+        if (subjects.Count == 0) { _msg = "Chọn ít nhất một môn học chung."; return; }
+        if (merge && (classes.Count < 2 || code.Length is 0 or > 30 || name.Length is 0 or > 150))
+        { _msg = "Chọn ít nhất 2 lớp. Điền mã lớp ghép (tối đa 30 ký tự) và tên (tối đa 150 ký tự)."; return; }
+        if (!merge && (count is < 2 or > 6 || _classes.First(c => c.Id == classes[0]).StudentCount < count))
+        { _msg = "Số nhóm phải từ 2 đến 6 và không vượt sĩ số."; return; }
+        var summary = TomTatAnhHuong(_assignments.Where(a => classes.Contains(a.ClassGroupId) && subjects.Contains(a.SubjectId)));
+        var target = merge ? $"{code} · {MergedSize} học viên" : GroupSummary;
         _busy = true;
         try
         {
-            var rows = _assignments.Where(a => a.ClassGroupId == _splitParentId && a.SubjectId == _splitSubjectId);
-            if (await Dialogs.Confirm($"{TomTatAnhHuong(rows)}. Chia toàn bộ số tiết của môn thành các nhóm song song. Muốn chỉ chia thực hành, hãy khai báo học phần thực hành riêng.",
-                "Xác nhận chia nhóm", new ConfirmOptions { OkButtonText = "Chia nhóm", CancelButtonText = "Hủy" }) != true) return;
-            var res = await DichVuTienTrinh.TachLopThucHanhAsync(new TachLopThucHanhDto(_termId, _splitParentId, _splitSubjectId, _splitCount));
-            _ok = res.ThanhCong; _msg = res.ThongBao;
-            Notify.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error, "Tách lớp", _msg);
+            var check = await Api.PostAsync<KiemTraGhepTach, AnhHuongGhepTach>(
+                "api/workflow/year-plan/check-class-changes", new(term, classes, subjects, plan));
+            if (check == null) { _msg = "Chưa kiểm tra được lịch. Hãy tải lại trang rồi thử lại."; return; }
+            var action = merge ? "ghép lớp" : "tách lớp";
+            var remove = check.Rows.Where(x => x.Status != TimetableStatus.Archived).Sum(x => x.Lessons + x.Exams);
+            var confirm = await Dialogs.OpenAsync($"Xem trước {action}", ds =>
+                @<RadzenStack Gap="0.8rem">
+                    <div>@summary</div>
+                    <b>@target</b>
+                    <div>@(merge ? "Mỗi môn giữ nguyên số tiết. Kiểm tra lại giảng viên và phòng đủ chỗ sau khi ghép." : "Các nhóm học đủ số tiết. Kiểm tra phân công từng nhóm nếu học cùng giờ.")</div>
+                    @foreach (var version in check.Rows.GroupBy(x => x.VersionId))
+                    {
+                        var v = version.First();
+                        <RadzenCard Variant="Variant.Outlined">
+                            <b>#@v.VersionId · @v.VersionName</b>
+                            <div>@(v.PlanName ?? "Không gắn đợt") · @v.Status.ToLabel()</div>
+                            @foreach (var r in version)
+                            {
+                                <div>@r.ClassCode · @r.Subject · @r.Lessons buổi học · @r.Exams buổi thi</div>
+                            }
+                            @if (v.Status == TimetableStatus.Archived) { <b>Giữ nguyên lịch lưu trữ.</b> }
+                            else
+                            {
+                                <RadzenLink Path="@($"/timetable-manage?termId={term}&versionId={v.VersionId}")" Target="_blank" Text="Xem lịch" />
+                            }
+                        </RadzenCard>
+                    }
+                    @if (check.Error is not null)
+                    {
+                        <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false">@check.Error</RadzenAlert>
+                        @if (check.Rows.Any(x => x.Status == TimetableStatus.PendingApproval) || check.Error.Contains("Bước 7"))
+                        { <RadzenLink Text="Bước 7 · Duyệt và công bố" Target="_blank" Path="@($"/approvals?termId={term}")" /> }
+                        @if (check.Rows.Any(x => x.Status == TimetableStatus.Published) || check.Error.Contains("học bù"))
+                        { <RadzenLink Text="Điều chỉnh và học bù" Target="_blank" Path="@($"/emergency?termId={term}")" /> }
+                        @if (check.Error.Contains("Bước 1"))
+                        { <RadzenLink Text="Bước 1 · Quản lý đợt" Target="_blank" Path="@($"/workflow?termId={term}&planId={plan}")" /> }
+                    }
+                    else if (remove > 0)
+                    {
+                        <RadzenAlert AlertStyle="AlertStyle.Warning" AllowClose="false">
+                            Xác nhận sẽ gỡ @remove buổi học và thi nêu trên trong các bản dự thảo hoặc trả lại. Các buổi khác được giữ nguyên. Bạn cần xếp lại lịch cho môn đã thay đổi.
+                        </RadzenAlert>
+                    }
+                    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Wrap="FlexWrap.Wrap">
+                        <RadzenButton Text="Đóng" ButtonStyle="ButtonStyle.Light" Click="() => ds.Close(false)" />
+                        @if (check.Error == null)
+                        {
+                            <RadzenButton Text="@(remove > 0 ? $"Gỡ {remove} buổi và {action}" : $"Xác nhận {action}")"
+                                ButtonStyle="@(remove > 0 ? ButtonStyle.Danger : ButtonStyle.Primary)" Click="() => ds.Close(true)" />
+                        }
+                    </RadzenStack>
+                </RadzenStack>, new DialogOptions { Width = "650px" });
+            if (confirm is not true || check.Error != null) return;
+            var result = merge
+                ? await DichVuTienTrinh.GhepLopHocChungAsync(new(term, classes, subjects, code, name, check.RemovalToken, plan))
+                : await DichVuTienTrinh.TachLopThucHanhAsync(new(term, classes[0], subjects[0], count, check.RemovalToken, plan));
+            _ok = result.ThanhCong;
+            _msg = result.ThongBao + (_ok && remove > 0 ? $" Đã gỡ {remove} buổi. Cần xếp lại lịch." : "");
             if (_ok) await TaiDuLieuAsync();
+            Notify.Notify(_ok ? NotificationSeverity.Success : NotificationSeverity.Error, merge ? "Ghép lớp" : "Tách lớp", _msg);
         }
         finally { _busy = false; }
     }

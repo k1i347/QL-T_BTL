@@ -138,6 +138,9 @@ public class UngDungDbContext : DbContext
         boXayDungMoHinh.Entity<CurriculumItem>().HasOne(x => x.AcademicTerm).WithMany().HasForeignKey(x => x.AcademicTermId).OnDelete(DeleteBehavior.Restrict);
         boXayDungMoHinh.Entity<CurriculumItem>().HasOne(x => x.TrainingProgram).WithMany(p => p.Items).HasForeignKey(x => x.TrainingProgramId).OnDelete(DeleteBehavior.Cascade);
         boXayDungMoHinh.Entity<CurriculumItem>().HasOne(x => x.ClassGroup).WithMany().HasForeignKey(x => x.ClassGroupId).IsRequired(false).OnDelete(DeleteBehavior.SetNull);
+        // Giữ nguyên liên kết của lịch lưu trữ khi thay kế hoạch lớp.
+        boXayDungMoHinh.Entity<TeachingAssignment>().Property<bool>("DaLuuTru").HasDefaultValue(false);
+        boXayDungMoHinh.Entity<TeachingAssignment>().HasQueryFilter(x => !EF.Property<bool>(x, "DaLuuTru"));
         boXayDungMoHinh.Entity<TeachingAssignment>().HasOne(x => x.AcademicTerm).WithMany().HasForeignKey(x => x.AcademicTermId).OnDelete(DeleteBehavior.Restrict);
         boXayDungMoHinh.Entity<TeacherUnavailability>().HasOne(x => x.AcademicTerm).WithMany().HasForeignKey(x => x.AcademicTermId).OnDelete(DeleteBehavior.Restrict);
         boXayDungMoHinh.Entity<AnnualCalendarEvent>().HasOne(x => x.AcademicTerm).WithMany().HasForeignKey(x => x.AcademicTermId).OnDelete(DeleteBehavior.Restrict);

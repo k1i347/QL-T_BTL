@@ -48,6 +48,31 @@ public static class KhoiTaoDuLieuMau
 
     public static async Task KhoiTaoNeuChuaCoAsync(IServiceProvider dichVuHeThong, bool napDuLieuMau = true)
     {
+        await KhoiTaoVaNangCapAsync(dichVuHeThong, napDuLieuMau);
+        // Khung toàn khóa nhận các môn còn thiếu từ chương trình hiện có, không ghi đè định mức đã sửa.
+        var factory = dichVuHeThong.GetRequiredService<IDbContextFactory<UngDungDbContext>>();
+        await using var db = await factory.CreateDbContextAsync();
+        await db.Database.ExecuteSqlRawAsync("""
+            ;WITH Nguon AS (
+                SELECT ct.MaChuyenNganh, ct.TenKhoaDaoTao, m.MonHocId, m.TongTietKeHoach,
+                       m.SoTietMoiTuan, m.LoaiPhong, m.HocKy,
+                       ROW_NUMBER() OVER (PARTITION BY ct.MaChuyenNganh, ct.TenKhoaDaoTao, m.MonHocId
+                           ORDER BY ct.DangApDung DESC, ct.DaChot DESC, m.Id DESC) AS rn
+                FROM dbo.ChiTietChuongTrinhDaoTao m
+                JOIN dbo.ChuongTrinhDaoTao ct ON ct.Id = m.ChuongTrinhDaoTaoId
+                WHERE m.TongTietKeHoach > 0 AND m.SoTietMoiTuan BETWEEN 1 AND 48
+            )
+            INSERT dbo.MonChuongTrinhKhung(MajorCode, CohortName, SubjectId, TotalPeriods, PeriodsPerWeek, RoomType, SemesterNumber)
+            SELECT MaChuyenNganh, TenKhoaDaoTao, MonHocId, TongTietKeHoach, SoTietMoiTuan, LoaiPhong,
+                   CASE WHEN HocKy = 'HK2' THEN 2 ELSE 1 END
+            FROM Nguon n WHERE rn = 1 AND NOT EXISTS (
+                SELECT 1 FROM dbo.MonChuongTrinhKhung k WITH (UPDLOCK, HOLDLOCK)
+                WHERE k.MajorCode = n.MaChuyenNganh AND k.CohortName = n.TenKhoaDaoTao AND k.SubjectId = n.MonHocId);
+            """);
+    }
+
+    private static async Task KhoiTaoVaNangCapAsync(IServiceProvider dichVuHeThong, bool napDuLieuMau)
+    {
         await using var phamViDichVu = dichVuHeThong.CreateAsyncScope();
         var nhaMayDb = phamViDichVu.ServiceProvider.GetRequiredService<IDbContextFactory<UngDungDbContext>>();
         await using var csdl = await nhaMayDb.CreateDbContextAsync();

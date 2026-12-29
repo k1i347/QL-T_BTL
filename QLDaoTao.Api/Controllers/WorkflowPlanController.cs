@@ -75,11 +75,21 @@ public class WorkflowPlanController(
         return res.ThanhCong ? Ok(res) : BadRequest(res);
     }
 
+    [HttpGet("plans/{id:int}/classes")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> PlanClasses(int id, int termId)
+        => Ok(await workflowSvc.LayPhamViLopCuaDotAsync(termId, id));
+
+    [HttpPost("year-plan/check-class-changes")]
+    [Authorize(Roles = "Admin")]
+    public async Task<AnhHuongGhepTach> PreviewChanges(KiemTraGhepTach dto)
+        => await workflowSvc.XemTruocGhepTachAsync(dto);
+
     [HttpPost("year-plan/merge-classes")]
     [Authorize(Roles = "Admin")]
     public async Task<IActionResult> MergeClasses([FromBody] GhepLopHocChungDto dto)
     {
-        var res = await workflowSvc.GhepLopHocChungAsync(dto);
+        var res = await workflowSvc.GhepLopHocChungAsync(dto, ThongTinNguoiDungHelper.LayMaNguoiDung(User), User.Identity?.Name);
         return res.ThanhCong ? Ok(res) : BadRequest(res);
     }
 
@@ -87,7 +97,7 @@ public class WorkflowPlanController(
     [Authorize(Roles = "Admin")]
     public async Task<IActionResult> SplitClass([FromBody] TachLopThucHanhDto dto)
     {
-        var res = await workflowSvc.TachLopThucHanhAsync(dto);
+        var res = await workflowSvc.TachLopThucHanhAsync(dto, ThongTinNguoiDungHelper.LayMaNguoiDung(User), User.Identity?.Name);
         return res.ThanhCong ? Ok(res) : BadRequest(res);
     }
 

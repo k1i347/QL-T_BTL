@@ -574,7 +574,32 @@ h1:focus, h1:focus-visible { outline: none; }
     transform: scale(0.97);
 }
 
-/* ==================== 4. ERROR UI & PRINT ==================== */
+/* ==================== 4. ERROR UI, HOME AIRINESS & PRINT ==================== */
+.home-shell {
+    max-width: 1320px;
+    margin: 0 auto;
+}
+
+.hero-step-card {
+    border-left: 4px solid var(--rz-primary) !important;
+    background: var(--rz-base-background-color);
+    padding: 1.25rem 1.5rem !important;
+}
+
+.task-row {
+    padding: 0.7rem 0.9rem !important;
+    transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.task-row:hover {
+    border-color: var(--rz-primary) !important;
+    background: var(--rz-grid-hover-background-color);
+}
+
+.kpi-card {
+    padding: 1rem 1.15rem !important;
+}
+
 #blazor-error-ui {
     background: var(--rz-warning-lighter);
     color: var(--rz-text-color);

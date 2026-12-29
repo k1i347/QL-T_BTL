@@ -587,6 +587,7 @@ public class DichVuQuanLyDanhMuc
                           || await csdl.ScheduleSlots.AnyAsync(buoi => buoi.SubjectId == maMonHoc)
                           || await csdl.Lessons.AnyAsync(l => l.SubjectId == maMonHoc)
                           || await csdl.CurriculumItems.AnyAsync(ci => ci.SubjectId == maMonHoc)
+                          || await csdl.MonChuongTrinhKhung.AnyAsync(ci => ci.SubjectId == maMonHoc)
                           || await csdl.TeacherSubjects.AnyAsync(ts => ts.SubjectId == maMonHoc)
                           || await csdl.Subjects.AnyAsync(s => s.PrerequisiteSubjectId == maMonHoc);
         if (dangDuocSuDung)

@@ -44,11 +44,11 @@
                 </RadzenStack>
             </RadzenHeader>
 
-            <RadzenSidebar @bind-Expanded="_sidebarExpanded" Responsive="true" Style="width:270px; background:var(--rz-sidebar-background-color);">
+            <RadzenSidebar @bind-Expanded="_sidebarExpanded" Responsive="true" Style="width:252px; background:var(--rz-sidebar-background-color);">
                 <NavMenu />
             </RadzenSidebar>
 
-            <RadzenBody Style="padding:1rem; background:var(--rz-body-background-color);">
+            <RadzenBody Style="padding:1.25rem 1.5rem; background:var(--rz-body-background-color);">
                 @Body
             </RadzenBody>
 
@@ -81,31 +81,31 @@
     private string TieuDeTrangHienTai => DuongDanHienTai switch
     {
         "" => "Tổng quan",
-        "lookup" => "Tra cứu Thời khóa biểu (5 góc nhìn)",
-        "exams" => "Lịch thi các lớp",
-        "catalog" => "Quản lý Danh mục & Quan hệ lớp",
-        "curriculum-framework" => "Chương trình khung (4 năm)",
+        "lookup" => "Tra cứu TKB",
+        "exams" => "Lịch thi",
+        "catalog" => "Danh mục & Lớp",
+        "curriculum-framework" => "Chương trình khung",
         "training" => "Chương trình năm",
-        "lessons" => "Quản lý Bài học (CTK Mức 2)",
-        "workflow" => "Quản lý đợt xếp lịch",
+        "lessons" => "Bài học",
+        "workflow" => "Tạo đợt xếp lịch",
         "year-plan" => "Kế hoạch lớp",
         "department-assign" => "Phân công giảng viên",
         "feasibility" => "Kiểm tra khả thi",
         "scheduler" => "Xếp lịch tự động",
         "timetable-manage" => "Rà soát & Sửa lịch",
         "room-manage" => "Sửa lịch phòng học",
-        "requests" => "Trung tâm Đề xuất",
-        "schedule-changes" => "Đổi lịch giảng dạy (2 cấp)",
-        "room-bookings" => "Đăng ký mượn phòng (2 cấp)",
-        "approvals" => "Duyệt và công bố",
+        "requests" => "Đổi lịch & Mượn phòng",
+        "schedule-changes" => "Đổi lịch giảng dạy",
+        "room-bookings" => "Đăng ký mượn phòng",
+        "approvals" => "Duyệt & Công bố",
         "rooms" => "Lịch hội trường",
-        "event-report" => "Thống kê sự kiện đột xuất",
-        "emergency" => "Sự kiện đột xuất & Học bù",
-        "analytics" => "Thống kê Tần suất & Mật độ",
-        "reports" => "Báo cáo tổng kết & Xuất PDF",
+        "event-report" => "Thống kê sự kiện",
+        "emergency" => "Điều chỉnh & Học bù",
+        "analytics" => "Thống kê tần suất",
+        "reports" => "Báo cáo & Xuất PDF",
         "users" => "Người dùng & Phân quyền",
-        "system-backup" => "Sao lưu & Phục hồi CSDL",
-        "ai-history" => "Trò chuyện với AI",
+        "system-backup" => "Sao lưu & Phục hồi",
+        "ai-history" => "Trò chuyện AI",
         "profile" => "Hồ sơ & Thông báo",
         _ => "Hệ thống đào tạo"
     };

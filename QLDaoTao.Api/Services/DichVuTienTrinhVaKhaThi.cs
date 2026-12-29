@@ -8,7 +8,7 @@ namespace BaiTapLon.Services;
 /// <summary>
 /// Dịch vụ điều phối Tiến trình xếp TKB 7 bước (QLXL), Phân năm từ CTK, Ghép/Tách lớp, Khoa phân công GV và Đánh giá Độ khả thi (DoKhaThi).
 /// </summary>
-public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayDb)
+public partial class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayDb)
 {
     internal static async Task<HashSet<int>> MoRongTapLopLienQuanBacCauAsync(UngDungDbContext csdl, int classId)
     {
@@ -631,7 +631,7 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
                 ? rel.Where(id => derivedIds.Contains(id)).ToHashSet()
                 : new HashSet<int>();
 
-            foreach (var item in ct.Items)
+            foreach (var item in ct.Items.OrderBy(x => x.Semester).ThenBy(x => x.SortOrder).ThenBy(x => x.Id))
             {
                 // Chống nhân đôi khi lớp đã được ghép/tách cho cùng môn học
                 bool daCo = existingAssignments.Any(a =>
@@ -679,7 +679,7 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
         return new(classes.Count, added);
     }
 
-    public async Task<KetQuaXuLy> GhepLopHocChungAsync(GhepLopHocChungDto dto)
+    public async Task<KetQuaXuLy> GhepLopHocChungAsync(GhepLopHocChungDto dto, int userId = 0, string? actor = null)
     {
         if (dto.ChildClassIds.Count < 2)
             return KetQuaXuLy.Loi("Cần chọn ít nhất 2 lớp để ghép học chung.");
@@ -690,12 +690,11 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
 
         await using var csdl = await nhaMayDb.CreateDbContextAsync();
         await using var tx = await csdl.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
-        foreach (var classId in dto.ChildClassIds)
-            if (await PhanCongDaKhoaAsync(csdl, dto.AcademicTermId, classId))
-                return KetQuaXuLy.Loi("Không thể ghép lớp thuộc đợt phân công đã khóa.");
-        if (await csdl.ScheduleSlots.AnyAsync(s => dto.ChildClassIds.Contains(s.ClassGroupId) && dto.SubjectIds.Contains(s.SubjectId) &&
-            s.TimetableVersion != null && s.TimetableVersion.AcademicTermId == dto.AcademicTermId))
-            return KetQuaXuLy.Loi("Đã có lịch cho môn cần ghép. Hãy lập kế hoạch điều chỉnh để giữ lịch sử.");
+        if (dto.MergedClassCode.Trim().Length > 30 || dto.MergedClassName.Trim().Length > 150)
+            return KetQuaXuLy.Loi("Mã lớp tối đa 30 ký tự, tên lớp tối đa 150 ký tự.");
+        var impact = await XuLyLichAsync(csdl, new(dto.AcademicTermId, dto.ChildClassIds, dto.SubjectIds, dto.PlanId),
+            dto.ConfirmRemoval, userId, actor);
+        if (impact is not null) return impact;
         var childClasses = await csdl.ClassGroups
             .Where(c => dto.ChildClassIds.Contains(c.Id))
             .ToListAsync();
@@ -708,8 +707,10 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
         var merged = await csdl.ClassGroups.FirstOrDefaultAsync(c => c.Code == code);
         if (merged is not null && merged.ClassType != ClassType.LopGhep)
             return KetQuaXuLy.Loi("Mã lớp ghép đang được một lớp khác sử dụng.");
-        if (merged is not null && await csdl.ScheduleSlots.AnyAsync(s => s.ClassGroupId == merged.Id))
-            return KetQuaXuLy.Loi("Lớp ghép đã có lịch. Không thể thay đổi thành viên bằng thao tác này.");
+        if (merged is not null && await csdl.ScheduleSlots.AnyAsync(s => s.ClassGroupId == merged.Id &&
+            s.TimetableVersion!.AcademicTermId == dto.AcademicTermId && dto.SubjectIds.Contains(s.SubjectId) &&
+            s.TimetableVersion.Status != TimetableStatus.Archived))
+            return KetQuaXuLy.Loi("Lớp ghép đã có lịch cho môn này. Kiểm tra tại Bước 6.");
         int tongSiSo = childClasses.Sum(c => c.StudentCount);
         var first = childClasses[0];
         if (merged is not null)
@@ -718,14 +719,15 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
                 .Where(r => r.ParentClassId == merged.Id).ToListAsync();
             var members = relations.Where(r => r.RelationType == ClassRelationType.GhepLop)
                 .Select(r => r.ChildClassId).ToHashSet();
-            var hasAssignments = await csdl.TeachingAssignments.AnyAsync(a => a.ClassGroupId == merged.Id);
+            var hasAssignments = await csdl.TeachingAssignments.IgnoreQueryFilters().AnyAsync(a => a.ClassGroupId == merged.Id)
+                || await csdl.ScheduleSlots.AnyAsync(x => x.ClassGroupId == merged.Id);
             if (relations.Any(r => r.RelationType != ClassRelationType.GhepLop) ||
                 ((relations.Count > 0 || hasAssignments) && !members.SetEquals(dto.ChildClassIds)))
                 return KetQuaXuLy.Loi("Mã lớp ghép đã có thành viên khác. Hãy dùng mã lớp ghép mới.");
             if (hasAssignments && merged.StudentCount != tongSiSo)
                 return KetQuaXuLy.Loi("Sĩ số lớp ghép đã có phân công bị thay đổi. Hãy dùng mã lớp ghép mới để giữ lại phân công cũ.");
             if (await PhanCongDaKhoaAsync(csdl, dto.AcademicTermId, merged.Id))
-                return KetQuaXuLy.Loi("Không thể sửa lớp ghép thuộc đợt phân công đã khóa.");
+                return KetQuaXuLy.Loi("Không thể sửa lớp ghép thuộc đợt phân công đã khóa. Hãy mở khóa ở Bước 3 (Phân công GV) trước.");
         }
 
         if (merged is null)
@@ -767,17 +769,6 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
             }
         }
 
-        var subjectsById = await csdl.Subjects.AsNoTracking().ToDictionaryAsync(s => s.Id);
-        var activeProgramItems = await csdl.CurriculumItems
-            .AsNoTracking()
-            .Include(ci => ci.TrainingProgram)
-            .Where(ci => ci.AcademicTermId == dto.AcademicTermId && ci.TrainingProgram != null && ci.TrainingProgram.IsActive)
-            .ToListAsync();
-        var teacherSubjects = await csdl.TeacherSubjects.AsNoTracking().ToListAsync();
-        var teachersByDept = await csdl.Teachers.AsNoTracking().ToListAsync();
-
-        int mergedCount = 0;
-        var skippedSubjects = new List<string>();
         foreach (var subId in dto.SubjectIds.Distinct())
         {
             var childAssignments = await csdl.TeachingAssignments
@@ -786,105 +777,43 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
                             dto.ChildClassIds.Contains(a.ClassGroupId))
                 .ToListAsync();
 
-            var template = childAssignments.FirstOrDefault();
+            var template = childAssignments.OrderBy(x => x.ClassGroupId).First();
             var existingMerged = await csdl.TeachingAssignments
                 .FirstOrDefaultAsync(a => a.AcademicTermId == dto.AcademicTermId &&
                                           a.ClassGroupId == merged.Id &&
                                           a.SubjectId == subId);
             if (childAssignments.Any(a => a.IsYearPlanLocked) || existingMerged?.IsYearPlanLocked == true)
-                return KetQuaXuLy.Loi("Phân công môn cần ghép đã khóa. Hãy mở khóa trước khi ghép lớp.");
+                return KetQuaXuLy.Loi("Phân công môn cần ghép đã khóa. Hãy mở khóa ở bảng 'Danh sách môn theo lớp' bên dưới trước khi ghép.");
             if (existingMerged is not null)
+                return KetQuaXuLy.Loi("Lớp ghép đã có môn này. Hãy kiểm tra kế hoạch lớp trước khi ghép thêm.");
+            csdl.TeachingAssignments.Add(new TeachingAssignment
             {
-                existingMerged.RequiredRoomCapacity = tongSiSo;
-                existingMerged.Notes = $"Ghép lớp từ {string.Join("+", childClasses.Select(c => c.Code))}";
-                mergedCount++;
-            }
-            else if (template is not null)
-            {
-                csdl.TeachingAssignments.Add(new TeachingAssignment
-                {
-                    AcademicTermId = dto.AcademicTermId,
-                    ClassGroupId = merged.Id,
-                    SubjectId = subId,
-                    TeacherId = template.TeacherId,
-                    PeriodsPerWeek = template.PeriodsPerWeek,
-                    TotalPeriods = template.TotalPeriods,
-                    SessionLength = template.SessionLength,
-                    RequiredRoomType = template.RequiredRoomType,
-                    RequiredRoomCapacity = tongSiSo,
-                    PreferredPhase = template.PreferredPhase,
-                    Semester = template.Semester,
-                    IsManualOnly = template.IsManualOnly,
-                    Priority = template.Priority,
-                    IsTeacherAssigned = template.IsTeacherAssigned,
-                    Notes = $"Ghép lớp từ {string.Join("+", childClasses.Select(c => c.Code))}"
-                });
-                mergedCount++;
-            }
-            else if (subjectsById.TryGetValue(subId, out var sub))
-            {
-                var curItem = activeProgramItems.FirstOrDefault(ci =>
-                    ci.SubjectId == subId &&
-                    childClasses.Any(c => c.MajorCode == ci.TrainingProgram!.MajorCode && c.CohortName == ci.TrainingProgram.CohortName))
-                    ?? activeProgramItems.FirstOrDefault(ci => ci.SubjectId == subId);
-
-                int? fallbackTeacherId = teacherSubjects
-                    .Where(ts => ts.SubjectId == subId)
-                    .OrderByDescending(ts => ts.IsPrimary)
-                    .Select(ts => (int?)ts.TeacherId)
-                    .FirstOrDefault()
-                    ?? teachersByDept.FirstOrDefault(t => t.DepartmentId == sub.DepartmentId)?.Id
-                    ?? teachersByDept.FirstOrDefault()?.Id;
-
-                if (fallbackTeacherId.HasValue)
-                {
-                    int periodsPerWeek = curItem?.PeriodsPerWeek ?? 4;
-                    int totalPeriods = curItem?.PlannedTotalPeriods ?? sub.DefaultTotalPeriods;
-                    RoomType roomType = curItem?.RoomType ?? sub.DefaultRoomType;
-                    string sem = curItem?.Semester ?? "HK1";
-                    csdl.TeachingAssignments.Add(new TeachingAssignment
-                    {
-                        AcademicTermId = dto.AcademicTermId,
-                        ClassGroupId = merged.Id,
-                        SubjectId = subId,
-                        TeacherId = fallbackTeacherId.Value,
-                        PeriodsPerWeek = periodsPerWeek,
-                        TotalPeriods = totalPeriods,
-                        SessionLength = roomType == RoomType.ThucHanh && periodsPerWeek >= 3 ? 3 : 2,
-                        RequiredRoomType = roomType,
-                        RequiredRoomCapacity = tongSiSo,
-                        PreferredPhase = sem.Equals("HK2", StringComparison.OrdinalIgnoreCase) ? 5 : 1,
-                        Semester = sem,
-                        IsTeacherAssigned = teacherSubjects.Any(ts => ts.SubjectId == subId && ts.TeacherId == fallbackTeacherId.Value),
-                        Notes = $"Ghép lớp từ {string.Join("+", childClasses.Select(c => c.Code))}"
-                    });
-                    mergedCount++;
-                }
-                else
-                {
-                    skippedSubjects.Add(sub.ShortCode);
-                    continue;
-                }
-            }
-
-            if (childAssignments.Count > 0)
-            {
-                var childAssignIds = childAssignments.Select(a => a.Id).ToList();
-                if (await csdl.ScheduleSlots.AnyAsync(s => s.TeachingAssignmentId.HasValue && childAssignIds.Contains(s.TeachingAssignmentId.Value)))
-                    return KetQuaXuLy.Loi("Phân công gốc đã có lịch.");
-                csdl.TeachingAssignments.RemoveRange(childAssignments);
-            }
+                AcademicTermId = dto.AcademicTermId,
+                ClassGroupId = merged.Id,
+                SubjectId = subId,
+                TeacherId = template.TeacherId,
+                PeriodsPerWeek = template.PeriodsPerWeek,
+                TotalPeriods = template.TotalPeriods,
+                SessionLength = template.SessionLength,
+                RequiredRoomType = template.RequiredRoomType,
+                RequiredRoomCapacity = tongSiSo,
+                PreferredPhase = template.PreferredPhase,
+                Semester = template.Semester,
+                IsManualOnly = template.IsManualOnly,
+                Priority = template.Priority,
+                LessonId = template.LessonId,
+                IsTeacherAssigned = template.IsTeacherAssigned && childAssignments.All(x => x.IsTeacherAssigned && x.TeacherId == template.TeacherId),
+                Notes = $"Ghép lớp từ {string.Join("+", childClasses.Select(c => c.Code))}"
+            });
+            await ThayPhanCongAsync(csdl, childAssignments);
         }
-
-        if (mergedCount == 0)
-            return KetQuaXuLy.Loi($"Không thể gộp môn học nào cho lớp ghép '{merged.Code}'. Hãy kéo phân năm từ CTK trước hoặc kiểm tra môn đã chọn{(skippedSubjects.Count > 0 ? $" (thiếu GV: {string.Join(", ", skippedSubjects)})" : "")}.");
 
         await csdl.SaveChangesAsync();
         await tx.CommitAsync();
-        return KetQuaXuLy.Ok($"Đã tạo/cập nhật lớp ghép '{merged.Code}' (sĩ số {tongSiSo}) và gộp {mergedCount} môn học chung.");
+        return KetQuaXuLy.Ok($"Đã tạo/cập nhật lớp ghép '{merged.Code}' (sĩ số {tongSiSo}) và gộp {dto.SubjectIds.Count} môn học chung. Kiểm tra giảng viên ở Bước 3.");
     }
 
-    public async Task<KetQuaXuLy> TachLopThucHanhAsync(TachLopThucHanhDto dto)
+    public async Task<KetQuaXuLy> TachLopThucHanhAsync(TachLopThucHanhDto dto, int userId = 0, string? actor = null)
     {
         if (dto.ParentClassId <= 0 || dto.SubjectId <= 0)
             return KetQuaXuLy.Loi("Vui lòng chọn đầy đủ lớp gốc và môn học cần tách nhóm.");
@@ -904,10 +833,10 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
             return KetQuaXuLy.Loi("Lớp gốc chưa có phân công cho môn học này để tách nhóm.");
 
         if (parent.StudentCount < dto.SplitCount) return KetQuaXuLy.Loi("Số nhóm vượt sĩ số lớp.");
-        if (parentAssign.IsYearPlanLocked || await PhanCongDaKhoaAsync(csdl, dto.AcademicTermId, parent.Id))
-            return KetQuaXuLy.Loi("Phân công lớp đã khóa.");
-        if (await csdl.ScheduleSlots.AnyAsync(s => s.TeachingAssignmentId == parentAssign.Id))
-            return KetQuaXuLy.Loi("Phân công đã có lịch. Hãy lập kế hoạch điều chỉnh để giữ lịch sử.");
+        if (parent.Code.Length > 28) return KetQuaXuLy.Loi("Mã lớp gốc quá dài để thêm số nhóm.");
+        var impact = await XuLyLichAsync(csdl, new(dto.AcademicTermId, [dto.ParentClassId], [dto.SubjectId], dto.PlanId),
+            dto.ConfirmRemoval, userId, actor);
+        if (impact is not null) return impact;
         int baseSize = parent.StudentCount / dto.SplitCount;
         int extra = parent.StudentCount % dto.SplitCount;
         var groupSizes = Enumerable.Range(1, dto.SplitCount).ToDictionary(
@@ -1005,22 +934,21 @@ public class DichVuTienTrinhVaKhaThi(IDbContextFactory<UngDungDbContext> nhaMayD
                     Semester = parentAssign.Semester,
                     IsManualOnly = parentAssign.IsManualOnly,
                     Priority = parentAssign.Priority,
+                    LessonId = parentAssign.LessonId,
                     IsTeacherAssigned = parentAssign.IsTeacherAssigned,
                     Notes = $"Nhóm tách từ {parent.Code}"
                 });
             }
             else
             {
-                if (existingSub.IsYearPlanLocked && existingSub.RequiredRoomCapacity != sc.StudentCount)
-                    return KetQuaXuLy.Loi("Phân công nhóm đã khóa. Hãy mở khóa trước khi đổi sức chứa phòng.");
-                existingSub.RequiredRoomCapacity = sc.StudentCount;
+                return KetQuaXuLy.Loi($"Nhóm {sc.Code} đã có môn này. Kiểm tra lại kế hoạch trước khi chia nhóm.");
             }
         }
 
-        csdl.TeachingAssignments.Remove(parentAssign);
+        await ThayPhanCongAsync(csdl, [parentAssign]);
         await csdl.SaveChangesAsync();
         await tx.CommitAsync();
-        return KetQuaXuLy.Ok($"Đã tách lớp '{parent.Code}' thành {dto.SplitCount} nhóm cho môn học đã chọn.");
+        return KetQuaXuLy.Ok($"Đã tách lớp '{parent.Code}' thành {dto.SplitCount} nhóm. Kiểm tra giảng viên từng nhóm ở Bước 3.");
     }
 
     public async Task<KetQuaXuLy> CapNhatCauHinhPhanNamAsync(List<CapNhatCauHinhMonItem> items)

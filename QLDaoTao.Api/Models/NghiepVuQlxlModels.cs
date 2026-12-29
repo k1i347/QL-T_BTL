@@ -579,8 +579,8 @@ public class HocVienTraCuuDto
 // Request DTOs
 public record KeoPhanNamDto(int AcademicTermId, int? ClassGroupId = null, int? PlanId = null, bool ChiLayDaChot = false);
 public record XemTruocKeHoachLop(int SoLop, int SoDongMoi, string? Loi = null);
-public record GhepLopHocChungDto(int AcademicTermId, List<int> ChildClassIds, List<int> SubjectIds, string MergedClassCode, string MergedClassName);
-public record TachLopThucHanhDto(int AcademicTermId, int ParentClassId, int SubjectId, int SplitCount = 2);
+public record GhepLopHocChungDto(int AcademicTermId, List<int> ChildClassIds, List<int> SubjectIds, string MergedClassCode, string MergedClassName, string? ConfirmRemoval = null, int? PlanId = null);
+public record TachLopThucHanhDto(int AcademicTermId, int ParentClassId, int SubjectId, int SplitCount = 2, string? ConfirmRemoval = null, int? PlanId = null);
 public record CapNhatCauHinhMonItem(int AssignmentId, bool IsManualOnly, int Priority, int SessionLength, int PreferredPhase, string Semester, bool IsYearPlanLocked);
 public record PhanCongGiaoVienKhoaDto(int AssignmentId, int TeacherId);
 public record TaoYeuCauDoiLichDto(
@@ -608,3 +608,8 @@ public record TaoYeuCauMuonPhongDto(
     int AttendeeCount,
     string Reason);
 public record GanGvBaiHocDto(int TeacherId, int LessonId, bool IsPrimary = true);
+
+public record KiemTraGhepTach(int AcademicTermId, List<int> ClassIds, List<int> SubjectIds, int? PlanId = null);
+public record LichGhepTach(int VersionId, string VersionName, string? PlanName, TimetableStatus Status,
+    string ClassCode, string Subject, int Lessons, int Exams);
+public record AnhHuongGhepTach(List<LichGhepTach> Rows, string? Error = null, string? RemovalToken = null);

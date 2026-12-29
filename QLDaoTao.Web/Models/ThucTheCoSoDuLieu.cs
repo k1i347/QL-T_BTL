@@ -282,6 +282,9 @@ public class TrainingProgram
 [Table("ChiTietChuongTrinhDaoTao")]
 public class CurriculumItem
 {
+    [Column("ThuTuTrongKy")]
+    public int SortOrder { get; set; }
+
     public int Id { get; set; }
 
     [Column("NamHocId")]
